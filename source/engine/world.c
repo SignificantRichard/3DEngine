@@ -3,6 +3,10 @@
 #include <stdint.h>
 #include "world.h"
 
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+
 World createWorld() {
     World world;
     world.meshes = (Mesh*)malloc(sizeof(Mesh));
@@ -64,10 +68,12 @@ void removeMeshFromWorld(World* world, int index) {
     world->worldSize--;
 }
 
-void destroyWorld(World* world) {
+void destroyWorld(lua_State* L, World* world) {
     for (int i = 0; i < world->worldSize; i++) {
         destroyMesh(&world->meshes[i]);
     }
     free(world->meshes);
     free(world->drawOrder);
+    lua_pushnil(L);
+    lua_setglobal(L, "world");
 }

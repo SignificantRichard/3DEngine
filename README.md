@@ -1,13 +1,14 @@
 # A 3D Engine
-Some goofy engine I wrote with the scraps of the 2.5D engine.
+Some goofy engine I wrote.
 
 ## Requirements for finished product
-* A little endian machine (probably not like people are rolling with RISC-Vs)
-* OpenGL or Vulkan (probably)
+* A little endian machine
+* A modern version of OpenGL, Metal, Vulkan, DX11/12
 
 ## Requirements for development
 * python 3.0+
 * python trimesh, pillow, and numpy
+* lua
 * cmake
 * gcc/clang
 * SDL3
@@ -20,7 +21,6 @@ Compiling for Windows sucks. Use mingw if you don't want to lose your mind.
 SDL will also have to linked when generating cmake files so good luck.
 
 ## Misc
-* This engine has no depth buffer. Can be approximated by adding a depth variable on the faces of a mesh.
 * No scene culling (yet.)
 * Will be Unix first because testing this on Windows has lost me hairs.
 

@@ -14,6 +14,10 @@ if [[ $# == 0 ]]; then
         echo "Compiling all shaders"
         FAILURE=0
 
+        if [[ ! -d source/res/shaders ]]; then
+            mkdir -p source/res/shaders
+        fi
+
         cd source/res/shaders
 
         glslc -fshader-stage=fragment ../../shaders/*.frag -c

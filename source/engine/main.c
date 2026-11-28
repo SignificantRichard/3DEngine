@@ -27,7 +27,11 @@
 #include "ui_render.h"
 #include "sound.h"
 #include "controller.h"
-#include "../world/entry.h"
+#include "entry.h"
+
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
 
 #include "settings.h"
 
@@ -70,7 +74,7 @@ static void releaseWorldGPUBuffers(World* world, SDL_GPUDevice* device) {
     }
 }
 
-void gameLoop(World* world, AssetManager* assetManager, Renderer* gpuRenderer, UiRenderer* uiRenderer) {
+void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* gpuRenderer, UiRenderer* uiRenderer) {
     SDL_Gamepad* gamepad = NULL;
 
     Body player = { .position = blankVector(), .rotation = blankVector(), .movementDirection = blankVector() };
@@ -86,10 +90,6 @@ void gameLoop(World* world, AssetManager* assetManager, Renderer* gpuRenderer, U
     if (gpuRenderer) {
         syncLabelTexture(&fpsLabel, gpuRenderer->device);
     }
-
-    // double fpsAccumTimeMs = 0.0;
-    // uint32_t fpsAccumFrames = 0;
-    // char fpsText[64] = "FPS: --.-";
 
     uint64_t frameStart = SDL_GetPerformanceCounter();
     double deltaTimeMs = (targetFrameSec > 0.0) ? (targetFrameSec * 1000.0) : 16.667;
@@ -118,6 +118,8 @@ void gameLoop(World* world, AssetManager* assetManager, Renderer* gpuRenderer, U
                     break;
             }
         }
+
+        preframe(L, world, deltaTimeMs);
 
         { // gravity logic
             Vector origin = createVector(0.0f, 1.0f, 0.0f);
@@ -271,6 +273,9 @@ void gameLoop(World* world, AssetManager* assetManager, Renderer* gpuRenderer, U
             world->meshes[2].rotation = camera.rotation;
         }
 
+        // call lua
+        onFrame(L, world, deltaTimeMs);
+
         renderWorld(gpuRenderer, world, camera, assetManager);
 
         if (targetFrameSec > 0.0) {
@@ -303,6 +308,11 @@ void gameLoop(World* world, AssetManager* assetManager, Renderer* gpuRenderer, U
 int main(int argc, char* argv[]) {
     (void)argc;
     (void)argv;
+
+    lua_State* L;
+    L = luaL_newstate();
+    luaL_openlibs(L);
+    luaL_dofile(L,"./source/lua/main.lua");
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_Log("Couldn't initialize SDL: %s", SDL_GetError());
@@ -343,6 +353,9 @@ int main(int argc, char* argv[]) {
 
     World world = createWorld();
 
+    lua_pushlightuserdata(L, &world);
+    lua_setglobal(L, "world");
+
     loadAndAddModel(&world, "./source/res/models/e1m1.mdl");
     loadImageAsset(&assetManager, "./source/res/images/alternate.lif");
     loadAndAddModel(&world, "./source/res/models/cube.mdl");
@@ -359,15 +372,17 @@ int main(int argc, char* argv[]) {
 
     uploadWorldMeshesToGPU(&world, gpuRenderer.device);
 
-    gameLoop(&world, &assetManager, &gpuRenderer, &uiRenderer);
+    gameLoop(L, &world, &assetManager, &gpuRenderer, &uiRenderer);
 
     releaseWorldGPUBuffers(&world, gpuRenderer.device);
-    destroyWorld(&world);
+    destroyWorld(L, &world);
     destroyAssetManager(&assetManager);
     destroyRenderer(&gpuRenderer);
     SDL_DestroyWindow(window);
     TTF_Quit();
     SDL_Quit();
+
+    lua_close(L);
 
     return 0;
 }

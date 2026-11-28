@@ -1,11 +1,64 @@
+// Function that calls lua
+
 #include <stdio.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <SDL3/SDL.h>
-#include "../engine/vector.h"
-#include "../engine/controller.h"
-#include "../engine/instances.h"
-#include "../engine/settings.h"
+#include "vector.h"
+#include "controller.h"
+#include "instances.h"
+#include "settings.h"
+#include "world.h"
+
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h> 
+
+void preframe(lua_State* L, World* world, float delta) {
+    lua_getglobal(L, "Preframe");
+
+    if (!lua_isfunction(L, -1)) {
+        puts("fail");
+        lua_pop(L, 1);
+        return;
+    }
+
+    // push world as user data
+    lua_pushlightuserdata(L, world);
+
+    // push 2 cast to num
+    lua_pushnumber(L, (lua_Number)delta);
+
+    if (lua_pcall(L, 2, 0, 0) != LUA_OK) {
+        fprintf(stderr, "Lua OnFrame error: %s\n", lua_tostring(L, -1));
+        puts("error in OnFrame");
+        lua_pop(L, 1); // pop error message
+        return;
+    }
+}
+
+void onFrame(lua_State* L, World* world, float delta) {
+    lua_getglobal(L, "OnFrame");
+
+    if (!lua_isfunction(L, -1)) {
+        puts("fail");
+        lua_pop(L, 1);
+        return;
+    }
+
+    // push world as user data
+    lua_pushlightuserdata(L, world);
+
+    // push 2 cast to num
+    lua_pushnumber(L, (lua_Number)delta);
+
+    if (lua_pcall(L, 2, 0, 0) != LUA_OK) {
+        fprintf(stderr, "Lua OnFrame error: %s\n", lua_tostring(L, -1));
+        puts("error in OnFrame");
+        lua_pop(L, 1); // pop error message
+        return;
+    }
+}
 
 void pollInput(Body* body, float delta, SDL_Gamepad* gamepad) {
     const bool *keyStates = SDL_GetKeyboardState(NULL);

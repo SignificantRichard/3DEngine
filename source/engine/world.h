@@ -4,6 +4,10 @@
 #include "mesh.h"
 #include <stdint.h>
 
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+
 typedef struct {
     Mesh* meshes;
     int worldSize;
@@ -13,6 +17,6 @@ typedef struct {
 World createWorld();
 int addMeshToWorld(World* world, Mesh* mesh);
 void removeMeshFromWorld(World* world, int index);
-void destroyWorld(World* world);
+void destroyWorld(lua_State* L, World* world);
 
 #endif
