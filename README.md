@@ -8,12 +8,13 @@ This is a 3D engine designed to be scripted in lua. It is designed to be bare bo
 - collisions
 - acceleraction based movement
 - GLSL shaders
+- lua obfuscation
 - lua scripting
 - C scripting
 
 ## Requirements
 - gcc/clang
-- SDL3
+- SDL3 (see https://github.com/libsdl-org/SDL/releases)
 - python
     - PIL
     - trimesh
@@ -32,7 +33,7 @@ This is a 3D engine designed to be scripted in lua. It is designed to be bare bo
 
 ## Support
 - This is free hobbyware, don't expect any
-- This is Unix first.
+- This is Unix first. Linux, BSD, and OSX users will have a much better time with this.
 
 ## Also see:
 2D engine <br> 

@@ -303,7 +303,7 @@ Mesh loadMeshFromBin(const char* filename) {
     BinaryFileContents fileData = readBinFromFile(filename);
     if (fileData.content == NULL || fileData.size < 8) {
         fprintf(stderr, "Error: Failed to read or file too small: %s\n", filename);
-        return mesh;
+        return loadMeshFromBin("./source/res/models/cube.mdl"); // fallback
     }
 
     uint8_t* ptr = fileData.content;
