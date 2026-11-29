@@ -28,6 +28,7 @@
 #include "sound.h"
 #include "controller.h"
 #include "entry.h"
+#include "lua_bindings.h"
 
 #include <lua.h>
 #include <lauxlib.h>
@@ -35,50 +36,13 @@
 
 #include "settings.h"
 
-static void uploadWorldMeshesToGPU(World* world, SDL_GPUDevice* device) {
-    if (!world || !device || world->worldSize <= 0) return;
-
-    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
-    if (!cmd) {
-        fprintf(stderr, "Failed to acquire command buffer for mesh upload: %s\n", SDL_GetError());
-        return;
-    }
-
-    SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
-    if (!copyPass) {
-        fprintf(stderr, "Failed to begin copy pass for mesh upload: %s\n", SDL_GetError());
-        SDL_CancelGPUCommandBuffer(cmd);
-        return;
-    }
-
-    for (int i = 0; i < world->worldSize; i++) {
-        Mesh* m = &world->meshes[i];
-        if (!m->gpuVertices && m->faceAmount > 0) {
-            buildMeshGpuVertices(m);
-        }
-        uploadMeshToGPU(m, device, copyPass);
-    }
-
-    SDL_EndGPUCopyPass(copyPass);
-    SDL_SubmitGPUCommandBuffer(cmd);
-    SDL_WaitForGPUIdle(device);
-}
-
-static void releaseWorldGPUBuffers(World* world, SDL_GPUDevice* device) {
-    if (!world || !device) return;
-    for (int i = 0; i < world->worldSize; i++) {
-        if (world->meshes[i].gpuVertexBuffer) {
-            SDL_ReleaseGPUBuffer(device, world->meshes[i].gpuVertexBuffer);
-            world->meshes[i].gpuVertexBuffer = NULL;
-        }
-    }
-}
-
 void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* gpuRenderer, UiRenderer* uiRenderer) {
     SDL_Gamepad* gamepad = NULL;
 
     Body player = { .position = blankVector(), .rotation = blankVector(), .movementDirection = blankVector() };
     struct Camera camera = { .position = blankVector(), .rotation = blankVector() };
+
+    world->character = &player;
 
     bool running = true;
 
@@ -148,7 +112,7 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
         }
 
         { // movement direction
-            pollInput(&player, deltaTimeMs, gamepad);
+            pollInput(L, &player, deltaTimeMs, gamepad);
             vectorAdd(&player.rotation, &player.rotationDirection);
 
             if (player.rotation.x > 1.57f) {
@@ -311,6 +275,7 @@ int main(int argc, char* argv[]) {
 
     lua_State* L;
     L = luaL_newstate();
+    registerLuaTypes(L);
     luaL_openlibs(L);
     luaL_dofile(L,"./source/lua/main.lua");
 
@@ -353,7 +318,7 @@ int main(int argc, char* argv[]) {
 
     World world = createWorld();
 
-    lua_pushlightuserdata(L, &world);
+    pushLuaWorld(L, &world);
     lua_setglobal(L, "world");
 
     loadAndAddModel(&world, "./source/res/models/e1m1.mdl");

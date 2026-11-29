@@ -2,6 +2,7 @@
 #define WORLD_H
 
 #include "mesh.h"
+#include "instances.h"
 #include <stdint.h>
 
 #include <lua.h>
@@ -12,6 +13,7 @@ typedef struct {
     Mesh* meshes;
     int worldSize;
     uint32_t* drawOrder;
+    Body* character;
 } World;
 
 World createWorld();

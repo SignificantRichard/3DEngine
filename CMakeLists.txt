@@ -18,6 +18,7 @@ set(SOURCE_FILES
     ./source/engine/ui_render.c
     ./source/engine/main.c
     ./source/engine/entry.c
+    ./source/engine/lua_bindings.c
 )
 
 add_executable(${PROJECT_NAME} ${SOURCE_FILES})

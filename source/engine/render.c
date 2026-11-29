@@ -10,6 +10,45 @@
 #define FOV_DEG    70.0f
 #define DEG2RAD    0.01745329251994329577f
 
+void uploadWorldMeshesToGPU(World* world, SDL_GPUDevice* device) {
+    if (!world || !device || world->worldSize <= 0) return;
+
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
+    if (!cmd) {
+        fprintf(stderr, "Failed to acquire command buffer for mesh upload: %s\n", SDL_GetError());
+        return;
+    }
+
+    SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
+    if (!copyPass) {
+        fprintf(stderr, "Failed to begin copy pass for mesh upload: %s\n", SDL_GetError());
+        SDL_CancelGPUCommandBuffer(cmd);
+        return;
+    }
+
+    for (int i = 0; i < world->worldSize; i++) {
+        Mesh* m = &world->meshes[i];
+        if (!m->gpuVertices && m->faceAmount > 0) {
+            buildMeshGpuVertices(m);
+        }
+        uploadMeshToGPU(m, device, copyPass);
+    }
+
+    SDL_EndGPUCopyPass(copyPass);
+    SDL_SubmitGPUCommandBuffer(cmd);
+    SDL_WaitForGPUIdle(device);
+}
+
+void releaseWorldGPUBuffers(World* world, SDL_GPUDevice* device) {
+    if (!world || !device) return;
+    for (int i = 0; i < world->worldSize; i++) {
+        if (world->meshes[i].gpuVertexBuffer) {
+            SDL_ReleaseGPUBuffer(device, world->meshes[i].gpuVertexBuffer);
+            world->meshes[i].gpuVertexBuffer = NULL;
+        }
+    }
+}
+
 static Mat4 mat4Identity(void) {
     Mat4 out = {0};
     out.m[0]  = 1.0f;

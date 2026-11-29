@@ -35,6 +35,9 @@ typedef struct {
     Uint32 depthHeight;
 } Renderer;
 
+void uploadWorldMeshesToGPU(World* world, SDL_GPUDevice* device);
+void releaseWorldGPUBuffers(World* world, SDL_GPUDevice* device);
+
 bool initRenderer(Renderer* r, SDL_Window* window, const char* vertSpvPath, const char* fragSpvPath);
 bool ensureDepthTexture(Renderer* r, Uint32 width, Uint32 height);
 void renderWorld(Renderer* r, World* world, struct Camera camera, AssetManager* assetManager);

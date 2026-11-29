@@ -12,6 +12,7 @@ World createWorld() {
     world.meshes = (Mesh*)malloc(sizeof(Mesh));
     world.drawOrder = (uint32_t*)malloc(sizeof(uint32_t));
     world.worldSize = 0;
+    world.character = NULL;
     return world;
 }
 
