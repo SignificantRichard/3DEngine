@@ -1,3 +1,79 @@
 #!/bin/bash
 
 # packs files
+
+# output here
+if [[ ! -d ./project_build ]]; then
+    mkdir -p project_build
+else
+    rm -r project_build/*
+fi
+
+# clean build of engine
+./cnst.sh
+
+# copy bin
+cp ./build/Engine ./project_build/Engine
+
+# create folders for res
+if [[ ! -d ./project_build/source/res ]]; then
+    mkdir -p project_build/source/res
+fi
+
+if [[ ! -d ./project_build/source/res/images ]]; then
+    mkdir -p project_build/source/res/images
+fi
+
+if [[ ! -d ./project_build/source/res/shaders ]]; then
+    mkdir -p project_build/source/res/shaders
+fi
+
+if [[ ! -d ./project_build/source/res/raw_shaders ]]; then
+    mkdir -p project_build/source/res/raw_shaders
+fi
+
+if [[ ! -d ./project_build/source/res/models ]]; then
+    mkdir -p project_build/source/res/models
+fi
+
+if [[ ! -d ./project_build/source/res/sounds ]]; then
+    mkdir -p project_build/source/res/sounds
+fi
+
+IN="./source/res/"
+OUT="./project_build/source/res/"
+
+cp -r "$IN"shaders/* "$OUT"shaders/
+cp -r "$IN"models/* "$OUT"models/
+cp -r "$IN"images/* "$OUT"images/
+cp -r source/shaders/* "$OUT"raw_shaders/
+cp -r "$IN"sounds/* "$OUT"sounds/
+
+if [[ ! -d ./project_build/source/lua ]]; then
+    mkdir -p project_build/source/lua
+fi
+
+LUA_IN="./source/lua"
+LUA_OUT="./project_build/source/lua" # Change to ./project_build/res/lua if your engine loads from res/
+mkdir -p "$LUA_OUT"
+
+read -r -p "Obfuscate lua? (Y/n) " OBF
+OBF="${OBF:-Y}" # Default to Y if the user just hits Enter
+
+if [[ "$OBF" == "Y" || "$OBF" == "y" ]]; then
+    echo "Obfuscating Lua files..."
+    while IFS= read -r -d '' file; do
+        rel_path="${file#"$LUA_IN"/}"
+        dest_file="$LUA_OUT/$rel_path"
+        mkdir -p "$(dirname "$dest_file")"
+        ./help/obfuscate_lua.sh -i "$file" -o "$dest_file" --strip-comments --rename-locals
+    done < <(find "$LUA_IN" -type f -name "*.lua" -print0)
+else
+    cp -r "$LUA_IN"/. "$LUA_OUT"/
+fi
+
+# add desktop entry templates and installers
+./help/createdesktop_lin.sh > ./project_build/desktop_linux.desktop
+cp ./help/install.cmd ./project_build/install.cmd
+
+echo "Done!"

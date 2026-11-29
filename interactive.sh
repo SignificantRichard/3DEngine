@@ -16,9 +16,9 @@ do
     elif [[ $SELECT -eq 2 ]]; then
         ./sprnt.sh
     elif [[ $SELECT -eq 3 ]]; then
-        ./ridbuild.sh
+        ./help/ridbuild.sh
     elif [[ $Select -eq 4 ]]; then
-        ./doshaders.sh
+        ./help/doshaders.sh
     else
         exit 0
     fi

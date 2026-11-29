@@ -8,6 +8,8 @@
 /source/res/shaders/**
 /asset/**
 
+/project_build
+
 !/source/res/images/default.lif
 !/source/res/images/alternate.lif
 !/source/res/models/cube.mdl
