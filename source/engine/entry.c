@@ -53,22 +53,30 @@ void onFrame(lua_State* L, float delta) {
 }
 
 void pollInput(lua_State* L, Body* body, float delta, SDL_Gamepad* gamepad) {
-    const bool *keyStates = SDL_GetKeyboardState(NULL);
+    (void)body;
+    const bool* keyStates = SDL_GetKeyboardState(NULL);
     ControllerOutput output = {0};
     getGamepadInputs(&output, gamepad);
 
     lua_getglobal(L, "OnInput");
-
     if (!lua_isfunction(L, -1)) {
         printf("OnInput is not a function (type=%s)\n", luaL_typename(L, -1));
         lua_pop(L, 1);
         return;
     }
 
-    if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
+    lua_newtable(L);
+    for (int i = 0; i < SDL_SCANCODE_COUNT; i++) {
+        lua_pushboolean(L, keyStates[i]);
+        lua_rawseti(L, -2, i + 1);
+    }
+
+    lua_pushnumber(L, (lua_Number)delta);
+
+    if (lua_pcall(L, 2, 0, 0) != LUA_OK) {
         fprintf(stderr, "Lua OnInput error: %s\n", lua_tostring(L, -1));
         puts("error in OnInput");
-        lua_pop(L, 1); // pop error message
+        lua_pop(L, 1);
         return;
     }
 }

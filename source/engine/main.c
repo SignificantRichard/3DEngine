@@ -39,7 +39,7 @@
 void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* gpuRenderer, UiRenderer* uiRenderer) {
     SDL_Gamepad* gamepad = NULL;
 
-    Body player = { .position = blankVector(), .rotation = blankVector(), .movementDirection = blankVector() };
+    Body player = { .position = blankVector(), .rotation = blankVector(), .movementDirection = blankVector(), .speed = 0.0f };
     struct Camera camera = { .position = blankVector(), .rotation = blankVector() };
 
     world->character = &player;
@@ -129,6 +129,7 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
             wishDir.z = -sinf(player.rotation.y) * player.movementDirection.x + cosf(player.rotation.y) * player.movementDirection.z;
 
             Vector moveXZ = createVector(wishDir.x, 0.0f, wishDir.z);
+            linearMult(&moveXZ, player.speed);
             float totalDist = vectorMag(moveXZ, blankVector());
 
             if (totalDist > 0.0001f) {

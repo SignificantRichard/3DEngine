@@ -1,0 +1,3 @@
+#!/bin/bash
+
+# packs files

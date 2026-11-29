@@ -16,6 +16,7 @@ typedef struct {
     Vector velocity;
     int touchingGround;
     float hipHeight;
+    float speed;
 } Body;
 
 #endif

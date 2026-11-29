@@ -131,6 +131,7 @@ static int l_body_index(lua_State* L) {
     if (strcmp(key, "rotationDirection") == 0) { pushLuaVectorRef(L, &b->rotationDirection); return 1; }
     if (strcmp(key, "hipHeight") == 0)         { lua_pushnumber(L, b->hipHeight); return 1; }
     if (strcmp(key, "touchingGround") == 0)    { lua_pushboolean(L, b->touchingGround != 0); return 1; }
+    if (strcmp(key, "speed") == 0)    { lua_pushnumber(L, b->speed != 0); return 1; }
 
     return luaL_error(L, "unknown Body field '%s'", key);
 }
@@ -146,6 +147,7 @@ static int l_body_newindex(lua_State* L) {
     if (strcmp(key, "rotationDirection") == 0) { b->rotationDirection = *checkLuaVector(L, 3); return 0; }
     if (strcmp(key, "hipHeight") == 0)         { b->hipHeight = (float)luaL_checknumber(L, 3); return 0; }
     if (strcmp(key, "touchingGround") == 0)    { b->touchingGround = lua_toboolean(L, 3) ? 1 : 0; return 0; }
+    if (strcmp(key, "speed") == 0)         { b->speed = (float)luaL_checknumber(L, 3); return 0; }
 
     return luaL_error(L, "unknown or read-only Body field '%s'", key);
 }

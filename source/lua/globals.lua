@@ -11,9 +11,11 @@
 ---@class Body
 ---@field position Vector
 ---@field velocity Vector
----@field moveDirection Vector
+---@field movementDirection Vector
 ---@field rotation Vector
 ---@field rotationDirection Vector
+---@field touchingGround boolean
+---@field hipHeight number
 
 ---@class World
 ---@field meshes Mesh[]
