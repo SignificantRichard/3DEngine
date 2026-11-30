@@ -13,6 +13,7 @@ typedef struct {
 } GpuVertex;
 
 typedef struct {
+    char* kind; // file name of mesh for identification
     char* texture; // texture names.
     Face* faces; // array of pointers to vector array
     int faceAmount;
@@ -30,7 +31,7 @@ typedef struct {
 } Mesh;
 
 Mesh createMesh();
-Mesh loadMeshFromBin(const char* filename);
+Mesh loadMeshFromBin(char* filename);
 void addFaceToMesh(Mesh* m, Face* f);
 void calculateMeshNormals(Mesh* m);
 void rescaleMesh(Mesh* mesh, float scale);

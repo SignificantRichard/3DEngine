@@ -11,3 +11,4 @@
 void preframe(lua_State* L, World* world, float delta);
 void onFrame(lua_State* L, World* world, float delta);
 void pollInput(lua_State* L, Body* body, float delta, SDL_Gamepad* gamepad);
+void onLoad(lua_State* L);

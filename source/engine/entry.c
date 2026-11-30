@@ -9,10 +9,28 @@
 #include "instances.h"
 #include "settings.h"
 #include "world.h"
+#include "lua_bindings.h"
 
 #include <lua.h>
 #include <lauxlib.h>
 #include <lualib.h> 
+
+void onLoad(lua_State* L) {
+    lua_getglobal(L, "OnCreate");
+
+    if (!lua_isfunction(L, -1)) {
+        puts("fail");
+        lua_pop(L, 1);
+        return;
+    }
+
+    if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
+        fprintf(stderr, "Lua preframe error: %s\n", lua_tostring(L, -1));
+        puts("error in onLoad");
+        lua_pop(L, 1); // pop error message
+        return;
+    }
+}
 
 void preframe(lua_State* L, float delta) {
     lua_getglobal(L, "Preframe");
@@ -73,7 +91,25 @@ void pollInput(lua_State* L, Body* body, float delta, SDL_Gamepad* gamepad) {
 
     lua_pushnumber(L, (lua_Number)delta);
 
-    if (lua_pcall(L, 2, 0, 0) != LUA_OK) {
+    Vector mouseDelta = blankVector();
+    SDL_GetRelativeMouseState(&mouseDelta.x, &mouseDelta.y);
+    pushLuaVector(L, mouseDelta);
+
+    uint32_t buttons = output.buttons;
+    lua_newtable(L);
+    for (int i = 0; i < 16; i++) {
+        lua_pushboolean(L, (buttons & 1u) != 0);
+        lua_rawseti(L, -2, i + 1);
+        buttons >>= 1;
+    }
+
+    lua_pushnumber(L, output.lt);
+    lua_pushnumber(L, output.rt);
+
+    pushLuaVector(L, output.left);
+    pushLuaVector(L, output.right);
+
+    if (lua_pcall(L, 8, 0, 0) != LUA_OK) {
         fprintf(stderr, "Lua OnInput error: %s\n", lua_tostring(L, -1));
         puts("error in OnInput");
         lua_pop(L, 1);

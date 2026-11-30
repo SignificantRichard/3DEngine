@@ -8,6 +8,7 @@
 #include "vector.h"
 #include "mesh.h"
 #include "files.h"
+#include "mesh_extended.h"
 
 #define RESIZE_MULT 0.0001f
 #define NORMAL_INV_SCALE (1.0f / 32767.0f)
@@ -101,6 +102,7 @@ Mesh createMesh() {
     m.rotation = blankVector();
     m.scale = 1.0f;
     m.collision = 0;
+    m.kind = "__NOKIND";
     return m;
 }
 
@@ -297,8 +299,10 @@ void addFaceToMesh(Mesh* m, Face* f) {
     m->normals[newIdx] = computeFaceNormal(newFace);
 }
 
-Mesh loadMeshFromBin(const char* filename) {
+Mesh loadMeshFromBin(char* filename) { // always loads mesh from the binary file
     Mesh mesh = createMesh();
+    
+    mesh.kind = filename;
     
     BinaryFileContents fileData = readBinFromFile(filename);
     if (fileData.content == NULL || fileData.size < 8) {

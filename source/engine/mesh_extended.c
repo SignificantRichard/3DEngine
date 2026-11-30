@@ -3,9 +3,11 @@
 #include <stddef.h>
 #include "mesh.h"
 #include "world.h"
+#include "asset_manager.h"
+#include "mesh_extended.h"
 
-int loadAndAddModel(World* world, const char* filename) {
-    Mesh mesh = loadMeshFromBin(filename);
+int loadAndAddModel(World* world, AssetManager* assetManager, const char* filename) {
+    Mesh mesh = loadMeshFast(filename, assetManager);
     return addMeshToWorld(world, &mesh);
 }
 
@@ -92,4 +94,19 @@ int addClonedModelDeep(World* world, const Mesh* mesh) {
     }
 
     return index;
+}
+
+Mesh newMeshProtocol(char* fileName) {
+    return loadMeshFromBin(fileName);
+}
+
+Mesh loadMeshFast(const char* fileName, AssetManager* assetManager) { // finds a mesh of the same type and clones it to save io time
+    // check if its in the asset manager
+    Mesh* meshRef = getCachedMeshRef(fileName, assetManager);
+
+    if (meshRef == NULL) return newMeshProtocol(fileName); // none found, use fallback
+    
+    Mesh mesh = cloneMeshDeep(meshRef);
+
+    return mesh;
 }

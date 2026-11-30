@@ -1,0 +1,9 @@
+load cube=c1
+c1.pos=0,-10,0
+c1.collide=1
+c1.rot=0,0,0
+c1.tex=default
+
+load e1m1=base
+base.pos=0,-10-0
+base.collide=1

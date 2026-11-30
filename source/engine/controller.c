@@ -70,7 +70,7 @@ void getGamepadInputs(ControllerOutput* output, SDL_Gamepad* gamepad) {
     int* bp = &buttons;
 
     if (!output) {
-    return;
+        return;
     }
     if (!gamepad) {
         output->buttons = 0;
@@ -101,7 +101,7 @@ void getGamepadInputs(ControllerOutput* output, SDL_Gamepad* gamepad) {
     if (SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_DPAD_UP)) {
         flipOnBit(bp, 7);
     }
-    if (SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_GUIDE)) {
+    if (SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_TOUCHPAD)) {
         flipOnBit(bp, 8);
     }
     if (SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) {

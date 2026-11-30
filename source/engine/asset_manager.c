@@ -13,6 +13,7 @@
 #include <SDL3/SDL.h>
 #include "asset_manager.h"
 #include "image.h"
+#include "mesh.h"
 
 static SDL_GPUTexture* convertToGPUTexture(AssetManager* assetManager, Sprite* sprite) {
     if (!assetManager || !assetManager->device || !sprite || !sprite->data) {
@@ -125,6 +126,8 @@ AssetManager createAssetManager(SDL_GPUDevice* device) {
     a.device = device;
     a.textures = (ImageAsset*)malloc(sizeof(ImageAsset));
     a.textureCount = 0;
+    a.meshes = (Mesh*)malloc(sizeof(Mesh));
+    a.meshCount = 0;
 
     if (a.textures) {
         loadImageAsset(&a, "./source/res/images/default.lif"); // sets default texture in case of error
@@ -186,6 +189,56 @@ int loadImageAsset(AssetManager* assetManager, char* filePath) {
     return w;
 }
 
+void addMeshToAssetManager(Mesh mesh, AssetManager* assetManager) {
+    for (int i = 0; i < assetManager->meshCount; i++) { // check if already in file manager
+        if (strcmp(assetManager->meshes[i].kind, mesh.kind) == 0) {
+            puts("Already a copy of this in the cache");
+            return;
+        }
+    }
+
+    Mesh* temp = (Mesh*)realloc(assetManager->meshes, sizeof(Mesh) * (assetManager->meshCount + 1));
+
+    if (temp == NULL) {
+        puts("Failed to add mesh to asset cache");
+        return;
+    }
+
+    assetManager->meshes = temp;
+    assetManager->meshCount++;
+}
+
+void removeMeshFromAssetManager(const char* kind, AssetManager* assetManager) {
+    int i;
+
+    for (i = 0; i < assetManager->meshCount; i++) {
+        if (strcmp(assetManager->meshes[i].kind, kind) == 0) {
+            break;
+        }
+    }
+
+    if (i == assetManager->meshCount) return; // none of kind found
+
+    assetManager->meshes[i] = assetManager->meshes[assetManager->meshCount - 1];
+
+    Mesh* temp = (Mesh*)realloc(assetManager->meshes, sizeof(Mesh) * (assetManager->meshCount - 1));
+    assetManager->meshCount--;
+}
+
+Mesh* getCachedMeshRef(const char* kind, AssetManager* assetManager) {
+    int i;
+
+    for (i = 0; i < assetManager->meshCount; i++) {
+        if (strcmp(assetManager->meshes[i].kind, kind) == 0) {
+            break;
+        }
+    }
+
+    if (i == assetManager->meshCount) return NULL; // none found
+
+    return &assetManager->meshes[i];
+}
+
 void destroyAssetManager(AssetManager* assetManager) {
     if (!assetManager) return;
 
@@ -197,6 +250,7 @@ void destroyAssetManager(AssetManager* assetManager) {
         }
     }
 
+    free(assetManager->meshes);
     free(assetManager->textures);
     assetManager->textures = NULL;
     assetManager->textureCount = 0;

@@ -1,4 +1,8 @@
 #include "lua_bindings.h"
+#include "mesh.h"
+#include "ray.h"
+#include "asset_manager.h"
+#include "mesh_extended.h"
 #include <string.h>
 
 LuaVector* pushLuaVector(lua_State* L, Vector v) {
@@ -152,8 +156,6 @@ static int l_body_newindex(lua_State* L) {
     return luaL_error(L, "unknown or read-only Body field '%s'", key);
 }
 
-
-
 LuaWorld* pushLuaWorld(lua_State* L, World* world) {
     LuaWorld* lw = (LuaWorld*)lua_newuserdatauv(L, sizeof(LuaWorld), 0);
     lw->ptr = world;
@@ -209,6 +211,38 @@ static int l_world_get_mesh_rot(lua_State* L) {
         return luaL_error(L, "mesh index %d out of range (size %d)", idx, w->worldSize);
     }
     pushLuaVector(L, w->meshes[idx].rotation);
+    return 1;
+}
+
+static int l_world_set_mesh_texture(lua_State* L) {
+    World* w = checkLuaWorld(L, 1);
+    int idx = (int)luaL_checkinteger(L, 2);
+    const char* texPath = luaL_checkstring(L, 3);
+    if (idx < 0 || idx >= w->worldSize) {
+        return luaL_error(L, "mesh index %d out of range (size %d)", idx, w->worldSize);
+    }
+    w->meshes[idx].texture = (char*)texPath;
+    return 0;
+}
+
+static int l_world_set_mesh_collision(lua_State* L) {
+    World* w = checkLuaWorld(L, 1);
+    int idx = (int)luaL_checkinteger(L, 2);
+    int enabled = lua_toboolean(L, 3) ? 1 : 0;
+    if (idx < 0 || idx >= w->worldSize) {
+        return luaL_error(L, "mesh index %d out of range (size %d)", idx, w->worldSize);
+    }
+    w->meshes[idx].collision = (uint8_t)enabled;
+    return 0;
+}
+
+static int l_world_get_mesh_collision(lua_State* L) {
+    World* w = checkLuaWorld(L, 1);
+    int idx = (int)luaL_checkinteger(L, 2);
+    if (idx < 0 || idx >= w->worldSize) {
+        return luaL_error(L, "mesh index %d out of range (size %d)", idx, w->worldSize);
+    }
+    lua_pushboolean(L, w->meshes[idx].collision != 0);
     return 1;
 }
 
@@ -271,6 +305,10 @@ void registerLuaTypes(lua_State* L) {
     lua_pushcfunction(L, l_vec_new);
     lua_setglobal(L, "Vector");
 
+    // Global engine functions
+    lua_pushcfunction(L, l_load_mesh);
+    lua_setglobal(L, "LoadMesh");
+
     // Body metatable
     luaL_newmetatable(L, MT_BODY);
     lua_pushcfunction(L, l_body_index);    lua_setfield(L, -2, "__index");
@@ -285,5 +323,180 @@ void registerLuaTypes(lua_State* L) {
     lua_pushcfunction(L, l_world_set_mesh_pos); lua_setfield(L, -2, "setMeshPosition");
     lua_pushcfunction(L, l_world_get_mesh_rot); lua_setfield(L, -2, "getMeshRotation");
     lua_pushcfunction(L, l_world_set_mesh_rot); lua_setfield(L, -2, "setMeshRotation");
+    lua_pushcfunction(L, l_world_get_mesh_collision); lua_setfield(L, -2, "getMeshCollision");
+    lua_pushcfunction(L, l_world_set_mesh_collision); lua_setfield(L, -2, "setMeshCollision");
+    lua_pushcfunction(L, l_world_set_mesh_texture); lua_setfield(L, -2, "setMeshTexture");
     lua_pop(L, 1);
+
+    luaL_newmetatable(L, MT_ASSET_MANAGER);
+}
+
+/* ---------------- AssetManager ---------------- */
+
+LuaAssetManager* pushLuaAssetManager(lua_State* L, AssetManager* am) {
+    LuaAssetManager* lam = (LuaAssetManager*)lua_newuserdatauv(L, sizeof(LuaAssetManager), 0);
+    lam->ptr = am;
+    luaL_getmetatable(L, MT_ASSET_MANAGER);
+    lua_setmetatable(L, -2);
+    return lam;
+}
+
+AssetManager* checkLuaAssetManager(lua_State* L, int idx) {
+    LuaAssetManager* lam = (LuaAssetManager*)luaL_checkudata(L, idx, MT_ASSET_MANAGER);
+    if (!lam->ptr) {
+        luaL_error(L, "AssetManager reference is NULL");
+    }
+    return lam->ptr;
+}
+
+// am:loadTexture("path/to/tex.lif") -> returns integer asset index
+static int l_am_load_texture(lua_State* L) {
+    AssetManager* am = checkLuaAssetManager(L, 1);
+    const char* path = luaL_checkstring(L, 2);
+    int idx = loadImageAsset(am, (char*)path);
+    lua_pushinteger(L, idx);
+    return 1;
+}
+
+// am:findTexture("path/to/tex.lif") -> returns integer asset index (or -1 if not found)
+static int l_am_find_texture(lua_State* L) {
+    AssetManager* am = checkLuaAssetManager(L, 1);
+    const char* path = luaL_checkstring(L, 2);
+    int idx = lookForImageAsset(am, (char*)path);
+    lua_pushinteger(L, idx);
+    return 1;
+}
+
+// am:removeTexture(index)
+static int l_am_remove_texture(lua_State* L) {
+    AssetManager* am = checkLuaAssetManager(L, 1);
+    int idx = (int)luaL_checkinteger(L, 2);
+    removeImageFromAssetManager(am, idx);
+    return 0;
+}
+
+static int l_am_index(lua_State* L) {
+    AssetManager* am = checkLuaAssetManager(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "textureCount") == 0) {
+        lua_pushinteger(L, am->textureCount);
+        return 1;
+    }
+
+    lua_getmetatable(L, 1);
+    lua_getfield(L, -1, key);
+    return 1;
+}
+
+static int l_am_newindex(lua_State* L) {
+    checkLuaAssetManager(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+    return luaL_error(L, "unknown or read-only AssetManager field '%s'", key);
+}
+
+int l_load_mesh(lua_State* L) {
+    size_t len = 0;
+    const char* path = luaL_checklstring(L, 1, &len);
+
+    World* w = NULL;
+    lua_getglobal(L, "world");
+    if (lua_isuserdata(L, -1)) {
+        w = checkLuaWorld(L, -1);
+    }
+    lua_pop(L, 1);
+
+    if (!w) {
+        return luaL_error(L, "loadMesh: missing valid World");
+    }
+
+    AssetManager* am = checkLuaAssetManager(L, 2);
+    lua_pop(L, 2);
+    loadAndAddModel(w, am, (char*)path);
+    w->meshes[w->worldSize - 1].texture = "./source/res/images/default.lif";
+
+    lua_pushinteger(L, w->worldSize);
+    return 1;
+}
+
+int l_loadTexture(lua_State* L) {
+    size_t len = 0;
+    const char* path = luaL_checklstring(L, 1, &len);
+
+    return 0;
+}
+
+static Vector read_lua_vec3(lua_State *L, int idx, const char *arg_name) {
+    Vector v = {0.0f, 0.0f, 0.0f};
+
+    if (!lua_istable(L, idx)) {
+        luaL_argerror(L, idx, arg_name);
+    }
+
+    lua_getfield(L, idx, "x");
+    if (!lua_isnil(L, -1)) {
+        v.x = (float)luaL_checknumber(L, -1);
+        lua_pop(L, 1);
+
+        lua_getfield(L, idx, "y");
+        v.y = (float)luaL_optnumber(L, -1, 0.0);
+        lua_pop(L, 1);
+
+        lua_getfield(L, idx, "z");
+        v.z = (float)luaL_optnumber(L, -1, 0.0);
+        lua_pop(L, 1);
+    } else {
+        lua_pop(L, 1);
+        lua_rawgeti(L, idx, 1);
+        v.x = (float)luaL_checknumber(L, -1);
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, idx, 2);
+        v.y = (float)luaL_optnumber(L, -1, 0.0);
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, idx, 3);
+        v.z = (float)luaL_optnumber(L, -1, 0.0);
+        lua_pop(L, 1);
+    }
+
+    return v;
+}
+
+int l_raycast(lua_State *L) {
+    Vector origin = read_lua_vec3(L, 1, "expected table {x, y, z} for origin");
+    Vector direction = read_lua_vec3(L, 2, "expected table {x, y, z} for direction");
+
+    World *world = NULL;
+    if (lua_islightuserdata(L, 3) || lua_isuserdata(L, 3)) {
+        world = (World *)lua_touserdata(L, 3);
+    } else {
+        lua_getglobal(L, "world");
+        if (lua_islightuserdata(L, -1) || lua_isuserdata(L, -1)) {
+            world = (World *)lua_touserdata(L, -1);
+        }
+        lua_pop(L, 1);
+    }
+
+    if (!world) {
+        return luaL_error(L, "Raycast: missing valid World");
+    }
+
+    RaycastResult hit = raycast(origin, direction, world);
+
+    lua_newtable(L);
+
+    lua_pushboolean(L, hit.hit != 0);
+    lua_setfield(L, -2, "hit");
+
+    lua_pushnumber(L, (lua_Number)hit.distance);
+    lua_setfield(L, -2, "distance");
+
+    pushLuaVector(L, hit.position);
+    lua_setfield(L, -2, "position");
+
+    pushLuaVector(L, hit.normal);
+    lua_setfield(L, -2, "normal");
+
+    return 1;
 }

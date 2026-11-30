@@ -36,6 +36,92 @@
 
 #include "settings.h"
 
+void plrCollisionCheck(World* world, Body* player, float PLAYER_RADIUS, float EYE_HEIGHT, float totalDist, Vector moveXZ) {
+    float maxSubStep = PLAYER_RADIUS * 0.5f;
+    int subSteps = (int)ceilf(totalDist / maxSubStep);
+    if (subSteps < 1) subSteps = 1;
+    if (subSteps > 8) subSteps = 8;
+
+    Vector stepVec = createVector(moveXZ.x / subSteps, 0.0f, moveXZ.z / subSteps);
+    const float fanAngles[] = { 0.0f, -0.5236f, 0.5236f, -1.0472f, 1.0472f }; // 0, +-30 deg, +-60 deg
+    const int numAngles = 5;
+
+    int s = 0;
+    Vector rem = stepVec;
+    PLR_COLLISION_START: // helper to omit some sub ray code
+
+    // shotgun the rays to not clip inner corners
+    for (int iter = 0; iter < 3; iter++) {
+        float remLen = vectorMag(rem, blankVector());
+        if (remLen <= 0.0001f) break;
+
+        Vector dir = rem;
+        normalizeVector(&dir);
+
+        float probeReach = PLAYER_RADIUS + remLen;
+        bool foundHit = false;
+        double closestDist = DBL_MAX;
+        Vector bestNormal = blankVector();
+
+        Vector heights[2] = {
+            createVector(player->position.x, player->position.y - EYE_HEIGHT + 0.3f, player->position.z),
+            createVector(player->position.x, player->position.y - 0.3f, player->position.z)
+        };
+
+        for (int h = 0; h < 2; h++) {
+            for (int a = 0; a < numAngles; a++) {
+                Vector rayDir = rotateXZ(dir, fanAngles[a]);
+                Vector raySeg = createVector(rayDir.x * probeReach, 0.0f, rayDir.z * probeReach);
+                RaycastResult hit = raycast(heights[h], raySeg, world);
+
+                if (hit.hit && hit.distance <= probeReach && hit.distance < closestDist) {
+                    closestDist = hit.distance;
+                    bestNormal = hit.normal;
+                    foundHit = true;
+                }
+            }
+        }
+
+        if (!foundHit) {
+            player->position.x += rem.x;
+            player->position.z += rem.z;
+            rem = blankVector();
+            break;
+        }
+
+        normalizeVector(&bestNormal);
+        bestNormal.y = 0.0f;
+        normalizeVector(&bestNormal);
+
+        if (closestDist < (double)PLAYER_RADIUS) {
+            float pushOut = (float)((double)PLAYER_RADIUS - closestDist) + 0.01f;
+            player->position.x += bestNormal.x * pushOut;
+            player->position.z += bestNormal.z * pushOut;
+        }
+
+        // Remove inward motion along wall normal and advance tangent portion
+        float vn = rem.x * bestNormal.x + rem.z * bestNormal.z;
+        if (vn < 0.0f) {
+            rem.x -= vn * bestNormal.x;
+            rem.z -= vn * bestNormal.z;
+        }
+
+        // Advance along remaining slide vector up to remaining reach
+        float slideLen = vectorMag(rem, blankVector());
+        if (slideLen > 0.0001f) {
+            player->position.x += rem.x;
+            player->position.z += rem.z;
+            rem = blankVector();
+        }
+    }
+
+    // Just does the same thing over and over, omitted to simplify reading
+    for (; s < subSteps; s++) {
+        rem = stepVec;
+        goto PLR_COLLISION_START;
+    }
+}
+
 void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* gpuRenderer, UiRenderer* uiRenderer) {
     SDL_Gamepad* gamepad = NULL;
 
@@ -59,27 +145,35 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
     double deltaTimeMs = (targetFrameSec > 0.0) ? (targetFrameSec * 1000.0) : 16.667;
     // uint64_t tick = 0;
 
+    onLoad(L);
+    uploadWorldMeshesToGPU(world, gpuRenderer->device);
+
     while (running) {
         // events and input
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             switch (event.type) {
                 case SDL_EVENT_QUIT:
-                    running = false;
-                    break;
+                
+                running = false;
+                break;
+                
                 case SDL_EVENT_GAMEPAD_ADDED:
-                    printf("Gamepad added (id=%u)\n", (unsigned)event.gdevice.which);
-                    fflush(stdout);
-                    if (!gamepad) {
-                        gamepad = SDL_OpenGamepad(event.gdevice.which);
-                    }
-                    break;
+                
+                printf("Gamepad added (id=%u)\n", (unsigned)event.gdevice.which);
+                fflush(stdout);
+                if (!gamepad) {
+                    gamepad = SDL_OpenGamepad(event.gdevice.which);
+                }
+                break;
+                
                 case SDL_EVENT_GAMEPAD_REMOVED:
-                    if (gamepad && event.gdevice.which == SDL_GetGamepadID(gamepad)) {
-                        SDL_CloseGamepad(gamepad);
-                        gamepad = getGamepad();
-                    }
-                    break;
+                
+                if (gamepad && event.gdevice.which == SDL_GetGamepadID(gamepad)) {
+                    SDL_CloseGamepad(gamepad);
+                    gamepad = getGamepad();
+                }
+                break;
             }
         }
 
@@ -95,7 +189,10 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
                 int nextY = player.position.y + player.velocity.y;
                 int groundY = ray.position.y + player.hipHeight;
                 
-                if (nextY < groundY || player.velocity.y <= 0 && (groundY - nextY) - player.position.y > player.hipHeight) {
+                if (
+                    nextY < groundY || player.velocity.y <= 0 &&
+                    (groundY - nextY) - player.position.y > player.hipHeight) {
+                    
                     player.position.y = groundY;
                 }
 
@@ -132,84 +229,13 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
             linearMult(&moveXZ, player.speed);
             float totalDist = vectorMag(moveXZ, blankVector());
 
-            if (totalDist > 0.0001f) {
-                float maxSubStep = PLAYER_RADIUS * 0.5f;
-                int subSteps = (int)ceilf(totalDist / maxSubStep);
-                if (subSteps < 1) subSteps = 1;
-                if (subSteps > 8) subSteps = 8;
-
-                Vector stepVec = createVector(moveXZ.x / subSteps, 0.0f, moveXZ.z / subSteps);
-                const float fanAngles[] = { 0.0f, -0.5236f, 0.5236f, -1.0472f, 1.0472f }; // 0, +-30 deg, +-60 deg
-                const int numAngles = 5;
-
-                for (int s = 0; s < subSteps; s++) {
-                    Vector rem = stepVec;
-
-                    for (int iter = 0; iter < 3; iter++) {
-                        float remLen = vectorMag(rem, blankVector());
-                        if (remLen <= 0.0001f) break;
-
-                        Vector dir = rem;
-                        normalizeVector(&dir);
-
-                        float probeReach = PLAYER_RADIUS + remLen;
-                        bool foundHit = false;
-                        double closestDist = DBL_MAX;
-                        Vector bestNormal = blankVector();
-
-                        Vector heights[2] = {
-                            createVector(player.position.x, player.position.y - EYE_HEIGHT + 0.3f, player.position.z),
-                            createVector(player.position.x, player.position.y - 0.3f, player.position.z)
-                        };
-
-                        for (int h = 0; h < 2; h++) {
-                            for (int a = 0; a < numAngles; a++) {
-                                Vector rayDir = rotateXZ(dir, fanAngles[a]);
-                                Vector raySeg = createVector(rayDir.x * probeReach, 0.0f, rayDir.z * probeReach);
-                                RaycastResult hit = raycast(heights[h], raySeg, world);
-
-                                if (hit.hit && hit.distance <= probeReach && hit.distance < closestDist) {
-                                    closestDist = hit.distance;
-                                    bestNormal = hit.normal;
-                                    foundHit = true;
-                                }
-                            }
-                        }
-
-                        if (!foundHit) {
-                            player.position.x += rem.x;
-                            player.position.z += rem.z;
-                            rem = blankVector();
-                            break;
-                        }
-
-                        normalizeVector(&bestNormal);
-                        bestNormal.y = 0.0f;
-                        normalizeVector(&bestNormal);
-
-                        if (closestDist < (double)PLAYER_RADIUS) {
-                            float pushOut = (float)((double)PLAYER_RADIUS - closestDist) + 0.01f;
-                            player.position.x += bestNormal.x * pushOut;
-                            player.position.z += bestNormal.z * pushOut;
-                        }
-
-                        // Remove inward motion along wall normal and advance tangent portion
-                        float vn = rem.x * bestNormal.x + rem.z * bestNormal.z;
-                        if (vn < 0.0f) {
-                            rem.x -= vn * bestNormal.x;
-                            rem.z -= vn * bestNormal.z;
-                        }
-
-                        // Advance along remaining slide vector up to remaining reach
-                        float slideLen = vectorMag(rem, blankVector());
-                        if (slideLen > 0.0001f) {
-                            player.position.x += rem.x;
-                            player.position.z += rem.z;
-                            rem = blankVector();
-                        }
-                    }
-                }
+            if (totalDist <= 0.0001f) {
+                goto SKIP_MOVEMENT;
             }
+
+            plrCollisionCheck(world, &player, PLAYER_RADIUS, EYE_HEIGHT, totalDist, moveXZ);
+
+            SKIP_MOVEMENT:
 
             player.position.y += player.velocity.y * deltaTimeMs;
 
@@ -223,20 +249,6 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
             player.rotation.x = -1.57;
         }
         camera.rotation = player.rotation;
-
-        { // player element
-            Vector lVector = lookVector(camera.rotation);
-            linearMult(&lVector, 1.5f);
-            Vector rVector = rightVector(camera.rotation);
-            linearMult(&rVector, 1.5f);
-            Vector uVector = upVector(camera.rotation);
-            linearMult(&uVector, 0.5f);
-            world->meshes[2].position = camera.position;
-            vectorAdd(&world->meshes[2].position, &rVector);
-            vectorAdd(&world->meshes[2].position, &lVector);
-            vectorAdd(&world->meshes[2].position, &uVector);
-            world->meshes[2].rotation = camera.rotation;
-        }
 
         // call lua
         onFrame(L, world, deltaTimeMs);
@@ -270,6 +282,17 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
     destroyFont(font);
 }
 
+static const luaL_Reg engine_funcs[] = {
+    {"Raycast", l_raycast},
+    {"LoadTexture", l_loadTexture},
+    {NULL, NULL}
+};
+
+void registerEngineLua(lua_State *L) {
+    luaL_newlib(L, engine_funcs);
+    lua_setglobal(L, "Engine");
+}
+
 int main(int argc, char* argv[]) {
     (void)argc;
     (void)argv;
@@ -278,6 +301,10 @@ int main(int argc, char* argv[]) {
     L = luaL_newstate();
     registerLuaTypes(L);
     luaL_openlibs(L);
+
+    // bind stuff
+    registerEngineLua(L);
+
     luaL_dofile(L,"./source/lua/main.lua");
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
@@ -322,21 +349,8 @@ int main(int argc, char* argv[]) {
     pushLuaWorld(L, &world);
     lua_setglobal(L, "world");
 
-    loadAndAddModel(&world, "./source/res/models/e1m1.mdl");
-    loadImageAsset(&assetManager, "./source/res/images/alternate.lif");
-    loadAndAddModel(&world, "./source/res/models/cube.mdl");
-    loadAndAddModel(&world, "./source/res/models/sword.mdl");
-    world.meshes[0].texture = "./source/res/images/alternate.lif";
-    world.meshes[1].texture = "./source/res/images/alternate.lif";
-    world.meshes[2].texture = "./source/res/images/alternate.lif";
-    world.meshes[0].collision = 1;
-    world.meshes[1].collision = 1;
-
-    world.meshes[0].position = createVector(0.0f, -20.0f, 0.0f);
-    world.meshes[1].position = createVector(0.0f, -10.0f, 0.0f);
-    rescaleMesh(&world.meshes[0], 100.0f);
-
-    uploadWorldMeshesToGPU(&world, gpuRenderer.device);
+    pushLuaAssetManager(L, &assetManager);
+    lua_setglobal(L, "assetManager");
 
     gameLoop(L, &world, &assetManager, &gpuRenderer, &uiRenderer);
 

@@ -6,10 +6,21 @@
 #include "vector.h"
 #include "world.h"
 #include "instances.h"
+#include "mesh.h"
+#include "ray.h"
+#include "asset_manager.h"
 
 #define MT_VECTOR "Engine.Vector"
 #define MT_BODY   "Engine.Body"
 #define MT_WORLD  "Engine.World"
+#define MT_ASSET_MANAGER "AssetManager"
+
+typedef struct {
+    AssetManager* ptr;
+} LuaAssetManager;
+
+LuaAssetManager* pushLuaAssetManager(lua_State* L, AssetManager* am);
+AssetManager* checkLuaAssetManager(lua_State* L, int idx);
 
 typedef struct {
     Vector value;
@@ -35,5 +46,9 @@ LuaWorld*  pushLuaWorld(lua_State* L, World* world);
 Vector* checkLuaVector(lua_State* L, int idx);
 Body*   checkLuaBody(lua_State* L, int idx);
 World*  checkLuaWorld(lua_State* L, int idx);
+
+int l_load_mesh(lua_State* L);
+int l_loadTexture(lua_State* L);
+int l_raycast(lua_State *L);
 
 #endif

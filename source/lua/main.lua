@@ -1,5 +1,9 @@
 require("./source/lua/rchlib")
 
+function OnCreate()
+    LoadLevel("./source/res/level/level1.lvl", assetManager)
+end
+
 function Preframe(dt)
     
 end
@@ -8,7 +12,7 @@ function OnFrame(dt)
     
 end
 
-function OnInput(inputTable, dt)
+function OnInput(inputTable, dt, mouseDelta, controllerButtons, leftTrigger, rightTrigger, leftStick, rightStick)
     world.character.movementDirection.x = 0
     world.character.movementDirection.z = 0
     world.character.rotationDirection.x = 0
@@ -60,6 +64,19 @@ function OnInput(inputTable, dt)
 
     if IsKeyHeld(Keycode.KEYCODE_LEFT, inputTable) then
         world.character.rotationDirection.y = 0.1
+    end
+
+    if leftStick and dt then
+        world.character.movementDirection.x = world.character.movementDirection.x + leftStick.x
+        world.character.movementDirection.z = world.character.movementDirection.z + leftStick.y
+    end
+
+    if rightStick and dt then
+        world.character.rotation.y = world.character.rotation.y + (mouseDelta.x + rightStick.x) / -10 / dt
+        world.character.rotation.x = world.character.rotation.x + (mouseDelta.y + rightStick.y) / -10 / dt
+    elseif dt then
+        world.character.rotation.y = world.character.rotation.y + mouseDelta.x / -10 / dt
+        world.character.rotation.x = world.character.rotation.x + mouseDelta.y / -10 / dt
     end
 
     if IsKeyHeld(Keycode.KEYCODE_P, inputTable) then -- debug

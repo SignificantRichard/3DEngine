@@ -24,4 +24,42 @@
 ---@field character Body
 
 ---@type World
+
+---Called automatically when polling input
+---@param inputTable table
+---@param dt number
+---@param mouseDelta Vector
+---@param controllerButtons table
+---@param leftTrigger integer
+---@param rightTrigger integer
+---@param leftStick Vector
+---@param rightStick Vector
+function OnInput(inputTable, dt, mouseDelta, controllerButtons, leftTrigger, rightTrigger, leftStick, rightStick) end
+
+---@class RaycastResult
+---@field hit boolean
+---@field position Vector
+---@field normal Vector
+---@field distance number
+
+---@type RaycastResult
+
+---Raycast
+---@param origin Vector
+---@param direction Vector
+---@param world World
+---@returns RaycastResult
+function Raycast(origin, direction, world) end
+
+---Loads a mesh
+---@param world World
+---@param path string
+function LoadMesh(world, path) end
+
+---@class Engine
+---@field LoadMesh function
+---@field world World
+
+---@type Engine
+
 world = world

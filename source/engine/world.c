@@ -73,8 +73,10 @@ void destroyWorld(lua_State* L, World* world) {
     for (int i = 0; i < world->worldSize; i++) {
         destroyMesh(&world->meshes[i]);
     }
-    free(world->meshes);
-    free(world->drawOrder);
+    if (world->worldSize > 0) {
+        free(world->meshes);
+        free(world->drawOrder);
+    }
     lua_pushnil(L);
     lua_setglobal(L, "world");
 }
