@@ -40,6 +40,10 @@ if [[ ! -d ./project_build/source/res/sounds ]]; then
     mkdir -p project_build/source/res/sounds
 fi
 
+if [[ ! -d ./project_build/source/res/level ]]; then
+    mkdir -p project_build/source/res/level
+fi
+
 IN="./source/res/"
 OUT="./project_build/source/res/"
 
@@ -48,6 +52,7 @@ cp -r "$IN"models/* "$OUT"models/
 cp -r "$IN"images/* "$OUT"images/
 cp -r source/shaders/* "$OUT"raw_shaders/
 cp -r "$IN"sounds/* "$OUT"sounds/
+cp -r "$IN"level/* "$OUT"level/
 
 if [[ ! -d ./project_build/source/lua ]]; then
     mkdir -p project_build/source/lua
@@ -66,7 +71,7 @@ if [[ "$OBF" == "Y" || "$OBF" == "y" ]]; then
         rel_path="${file#"$LUA_IN"/}"
         dest_file="$LUA_OUT/$rel_path"
         mkdir -p "$(dirname "$dest_file")"
-        ./help/obfuscate_lua.sh -i "$file" -o "$dest_file" --strip-comments --rename-locals
+        ./help/obfuscate_lua.sh -i "$file" -o "$dest_file" --strip-comments
     done < <(find "$LUA_IN" -type f -name "*.lua" -print0)
 else
     cp -r "$LUA_IN"/. "$LUA_OUT"/

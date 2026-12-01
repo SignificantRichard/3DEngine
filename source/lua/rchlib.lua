@@ -258,6 +258,21 @@ ControllerTranslation = {
     WEST = Keycode.KEYCODE_R,
 }
 
+function CastControllerButtonToKey(button)
+    return ControllerButton[button]
+end
+
+function CastAllControllerButtonsToInputTable(controllerButtons)
+    local changes = {}
+    for button, pressed in pairs(controllerButtons) do
+        if pressed == true then
+            local keycode = CastControllerButtonToKey(button)
+            table.insert(changes, keycode)
+        end
+    end
+    return changes
+end
+
 function Split(str, by)
     if by == nil or by == "" then
         return nil

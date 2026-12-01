@@ -18,6 +18,10 @@ function OnInput(inputTable, dt, mouseDelta, controllerButtons, leftTrigger, rig
     world.character.rotationDirection.x = 0
     world.character.rotationDirection.y = 0
 
+    for _, changes in pairs(CastAllControllerButtonsToInputTable(controllerButtons)) do
+        inputTable[changes] = true
+    end
+
     if IsKeyHeld(Keycode.KEYCODE_W, inputTable) then
         world.character.movementDirection.z = -1
     end

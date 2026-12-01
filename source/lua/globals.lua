@@ -62,4 +62,15 @@ function LoadMesh(world, path) end
 
 ---@type Engine
 
+---@class AssetManager
+---@field meshes table
+---@field meshCount integer
+---@field images table
+---@field imageCount integer
+
+---@type AssetManager
+
+-- shut up
+assetManager = assetManager
 world = world
+Vector = Vector

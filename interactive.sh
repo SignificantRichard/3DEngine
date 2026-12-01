@@ -8,7 +8,8 @@ do
     echo "2. run"
     echo "3. delete build"
     echo "4. compile shaders"
-    echo "5. exit"
+    echo "5. pack"
+    echo "0. exit"
     read -p "Select: " SELECT
 
     if [[ $SELECT -eq 1 ]]; then
@@ -19,6 +20,8 @@ do
         ./help/ridbuild.sh
     elif [[ $Select -eq 4 ]]; then
         ./help/doshaders.sh
+    elif [[ $Select -eq 5 ]]; then
+        ./pack.sh
     else
         exit 0
     fi
