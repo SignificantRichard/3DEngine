@@ -113,7 +113,9 @@ Mesh createMesh() {
  * @param scale 
  */
 void rescaleMesh(Mesh* mesh, float scale) {
-    mesh->scale = scale;
+    if (!mesh || scale == 0.0f) return;
+    puts("rescaling mesh:");
+    printf("\tby: %f\n", scale);
 
     for (int i = 0; i < mesh->vectorAmount; i++) {
         linearMult(&mesh->vectors[i], scale);

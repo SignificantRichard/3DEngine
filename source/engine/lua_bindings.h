@@ -50,5 +50,6 @@ World*  checkLuaWorld(lua_State* L, int idx);
 int l_load_mesh(lua_State* L);
 int l_loadTexture(lua_State* L);
 int l_raycast(lua_State *L);
+int l_world_rescale_mesh(lua_State* L);
 
 #endif

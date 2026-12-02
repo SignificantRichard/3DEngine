@@ -5,5 +5,6 @@ c1.rot=0,0,0
 c1.tex=default
 
 load e1m1=base
-base.pos=0,-10-0
+base.pos=0,-1,-1
 base.collide=1
+base.siz=100

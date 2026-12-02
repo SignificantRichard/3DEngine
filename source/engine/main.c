@@ -64,8 +64,8 @@ void plrCollisionCheck(World* world, Body* player, float PLAYER_RADIUS, float EY
         Vector bestNormal = blankVector();
 
         Vector heights[2] = {
-            createVector(player->position.x, player->position.y - EYE_HEIGHT + 0.3f, player->position.z),
-            createVector(player->position.x, player->position.y - 0.3f, player->position.z)
+            createVector(player->position.x, player->position.y - EYE_HEIGHT + 0.15f, player->position.z),
+            createVector(player->position.x, player->position.y - 0.15f, player->position.z)
         };
 
         for (int h = 0; h < 2; h++) {
@@ -179,33 +179,30 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
 
         preframe(L, world, deltaTimeMs);
 
-        { // gravity logic
-            Vector origin = createVector(0.0f, 1.0f, 0.0f);
-            vectorAdd(&origin, &camera.position);
-            RaycastResult ray = raycast(camera.position, createVector(0.0f, player.velocity.y - 20.0f, 0.0f), world);
-            
-            
+        {
+            Vector origin = createVector(player.position.x, player.position.y + 1.0f, player.position.z);
+            RaycastResult ray = raycast(origin, createVector(0.0f, player.velocity.y - 20.0f, 0.0f), world);
+
             if (ray.hit) {
-                int nextY = player.position.y + player.velocity.y;
-                int groundY = ray.position.y + player.hipHeight;
-                
-                if (
-                    nextY < groundY || player.velocity.y <= 0 &&
-                    (groundY - nextY) - player.position.y > player.hipHeight) {
-                    
+                float nextY = player.position.y + player.velocity.y;
+                float groundY = ray.position.y + player.hipHeight;
+
+                if (nextY <= groundY && (groundY - nextY) <= (player.hipHeight + 0.5f)) {
                     player.position.y = groundY;
+                    player.velocity.y = 0.0f;
+                    player.touchingGround = 1;
+                } else {
+                    if (player.velocity.y > -TERMINAL_VELOCITY) {
+                        player.velocity.y -= GRAVITY * deltaTimeMs * 0.0001f;
+                    }
+                    player.touchingGround = 0;
                 }
-
-                player.velocity.y = 0.0f;
-                player.touchingGround = 1;
-
             } else {
                 if (player.velocity.y > -TERMINAL_VELOCITY) {
                     player.velocity.y -= GRAVITY * deltaTimeMs * 0.0001f;
                 }
                 player.touchingGround = 0;
             }
-
         }
 
         { // movement direction

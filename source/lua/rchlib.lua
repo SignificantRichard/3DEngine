@@ -397,6 +397,14 @@ local function applyObjectMutations(meshIndex, mutations)
             world:setMeshTexture(meshIndex, texPath)
         end
     end
+
+    if mutations.siz ~= nil then
+        local rawSize = type(mutations.siz) == "table" and mutations.siz[1] or mutations.siz
+        local numSize = tonumber(rawSize)
+        if numSize and type(world.rescaleMesh) == "function" then
+            world:rescaleMesh(meshIndex, numSize)
+        end
+    end
 end
 
 function LoadLevel(fileName, assetManager)

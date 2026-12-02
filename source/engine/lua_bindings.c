@@ -233,6 +233,7 @@ static int l_world_set_mesh_collision(lua_State* L) {
         return luaL_error(L, "mesh index %d out of range (size %d)", idx, w->worldSize);
     }
     w->meshes[idx].collision = (uint8_t)enabled;
+    printf("Mesh has set collision flag to %d\n", enabled);
     return 0;
 }
 
@@ -326,6 +327,7 @@ void registerLuaTypes(lua_State* L) {
     lua_pushcfunction(L, l_world_get_mesh_collision); lua_setfield(L, -2, "getMeshCollision");
     lua_pushcfunction(L, l_world_set_mesh_collision); lua_setfield(L, -2, "setMeshCollision");
     lua_pushcfunction(L, l_world_set_mesh_texture); lua_setfield(L, -2, "setMeshTexture");
+    lua_pushcfunction(L, l_world_rescale_mesh); lua_setfield(L, -2, "rescaleMesh");
     lua_pop(L, 1);
 
     luaL_newmetatable(L, MT_ASSET_MANAGER);
@@ -468,11 +470,15 @@ int l_raycast(lua_State *L) {
     Vector direction = read_lua_vec3(L, 2, "expected table {x, y, z} for direction");
 
     World *world = NULL;
-    if (lua_islightuserdata(L, 3) || lua_isuserdata(L, 3)) {
+    if (luaL_testudata(L, 3, MT_WORLD) != NULL) {
+        world = checkLuaWorld(L, 3);
+    } else if (lua_islightuserdata(L, 3)) {
         world = (World *)lua_touserdata(L, 3);
     } else {
         lua_getglobal(L, "world");
-        if (lua_islightuserdata(L, -1) || lua_isuserdata(L, -1)) {
+        if (luaL_testudata(L, -1, MT_WORLD) != NULL) {
+            world = checkLuaWorld(L, -1);
+        } else if (lua_islightuserdata(L, -1)) {
             world = (World *)lua_touserdata(L, -1);
         }
         lua_pop(L, 1);
@@ -499,4 +505,19 @@ int l_raycast(lua_State *L) {
     lua_setfield(L, -2, "normal");
 
     return 1;
+}
+
+int l_world_rescale_mesh(lua_State* L) {
+    World* w = checkLuaWorld(L, 1);
+    int idx = (int)luaL_checkinteger(L, 2);
+    float scale = (float)luaL_checknumber(L, 3);
+
+    if (idx < 0 || idx >= w->worldSize) {
+        return luaL_error(L, "mesh index %d out of range (size %d)", idx, w->worldSize);
+    }
+
+    printf("RESCALING %d\n", idx);
+    rescaleMesh(&w->meshes[idx], scale);
+    buildMeshGpuVertices(&w->meshes[idx]);
+    return 0;
 }
