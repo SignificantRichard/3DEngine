@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <math.h>
 #include "controller.h"
 
 SDL_Gamepad* getGamepad() {
@@ -30,26 +31,26 @@ void flipOnBit(int* x, int bit) {
     *x |= (0b1 << bit);
 }
 
-int16_t getAxis(SDL_Gamepad* gamepad, SDL_GamepadAxis axis) {
+float getAxis(SDL_Gamepad* gamepad, SDL_GamepadAxis axis) {
     int16_t x = SDL_GetGamepadAxis(gamepad, axis);
-    return x;
+    return ((float)x) / 32768.0f;
 }
 
 void pollSticks(ControllerOutput* output, SDL_Gamepad* gamepad) {
-    int16_t lx = getAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTX);
-    int16_t ly = getAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTY);
+    float lx = getAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTX);
+    float ly = getAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTY);
 
-    lx = (abs(lx) < 9000) ? 0 : lx;
-    ly = (abs(ly) < 9000) ? 0 : ly;
+    lx = (fabsf(lx) < 0.1f) ? 0.0f : lx;
+    ly = (fabsf(ly) < 0.1f) ? 0.0f : ly;
 
     Vector stick = createVector(lx, ly, 0.0f);
     output->left = stick;
 
-    int16_t rx = getAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHTX);
-    int16_t ry = getAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHTY);
+    float rx = getAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHTX);
+    float ry = getAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHTY);
 
-    rx = (abs(rx) < 9000) ? 0 : rx;
-    ry = (abs(ry) < 9000) ? 0 : ry;
+    rx = (fabsf(rx) < 0.1f) ? 0.0f : rx;
+    ry = (fabsf(ry) < 0.1f) ? 0.0f : ry;
     
     stick = createVector(rx, ry, 0.0f);
     output->right = stick;

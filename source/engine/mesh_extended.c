@@ -6,7 +6,7 @@
 #include "asset_manager.h"
 #include "mesh_extended.h"
 
-int loadAndAddModel(World* world, AssetManager* assetManager, const char* filename) {
+int loadAndAddModel(World* world, AssetManager* assetManager, char* filename) {
     Mesh mesh = loadMeshFast(filename, assetManager);
     return addMeshToWorld(world, &mesh);
 }
@@ -100,7 +100,7 @@ Mesh newMeshProtocol(char* fileName) {
     return loadMeshFromBin(fileName);
 }
 
-Mesh loadMeshFast(const char* fileName, AssetManager* assetManager) { // finds a mesh of the same type and clones it to save io time
+Mesh loadMeshFast(char* fileName, AssetManager* assetManager) { // finds a mesh of the same type and clones it to save io time
     // check if its in the asset manager
     Mesh* meshRef = getCachedMeshRef(fileName, assetManager);
 

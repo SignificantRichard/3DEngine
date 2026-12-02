@@ -115,8 +115,8 @@ void plrCollisionCheck(World* world, Body* player, float PLAYER_RADIUS, float EY
         }
     }
 
-    // Just does the same thing over and over, omitted to simplify reading
-    for (; s < subSteps; s++) {
+    if (s < subSteps) {
+        s++;
         rem = stepVec;
         goto PLR_COLLISION_START;
     }
