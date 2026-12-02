@@ -15,5 +15,6 @@
 !/source/res/models/cube.mdl
 !/source/res/models/sphere.mdl
 !/source/res/models/plane.mdl
+!/source/res/models/capsole.mdl
 
 *.spv

@@ -16,4 +16,16 @@ typedef struct {
     bool hasUVs;
 } Face;
 
+Face createFace(Vector* a, Vector* b, Vector* c);
+
+/**
+ * @brief Computes the normal of a face
+ * 
+ * @param f 
+ * @return Vector 
+ */
+Vector computeFaceNormal(Face f);
+
+int facesCollided(Face a, Face b);
+
 #endif

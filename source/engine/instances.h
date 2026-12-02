@@ -2,6 +2,7 @@
 #define INSTANCES_H
 
 #include "vector.h"
+#include "mesh.h"
 
 struct Camera {
     Vector position;
@@ -17,6 +18,7 @@ typedef struct {
     int touchingGround;
     float hipHeight;
     float speed;
+    Mesh* model;
 } Body;
 
 #endif

@@ -8,7 +8,34 @@
 #include <lauxlib.h>
 #include <lualib.h> 
 
+/**
+ * @brief Action before frame
+ * 
+ * @param L 
+ * @param world 
+ * @param delta 
+ */
 void preframe(lua_State* L, World* world, float delta);
+/**
+ * @brief Action during frame step
+ * 
+ * @param L 
+ * @param world 
+ * @param delta 
+ */
 void onFrame(lua_State* L, World* world, float delta);
+/**
+ * @brief Input polling
+ * 
+ * @param L 
+ * @param body 
+ * @param delta 
+ * @param gamepad 
+ */
 void pollInput(lua_State* L, Body* body, float delta, SDL_Gamepad* gamepad);
+/**
+ * @brief On creation of game world
+ * 
+ * @param L 
+ */
 void onLoad(lua_State* L);

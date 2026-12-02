@@ -26,31 +26,6 @@
 //     return val;
 // }
 
-Vector computeFaceNormal(Face f) {
-    // Edge 1 = B - A, Edge 2 = C - A
-    float ux = f.b->x - f.a->x;
-    float uy = f.b->y - f.a->y;
-    float uz = f.b->z - f.a->z;
-
-    float vx = f.c->x - f.a->x;
-    float vy = f.c->y - f.a->y;
-    float vz = f.c->z - f.a->z;
-
-    // Cross product U x V
-    float nx = uy * vz - uz * vy;
-    float ny = uz * vx - ux * vz;
-    float nz = ux * vy - uy * vx;
-
-    float len = sqrtf(nx * nx + ny * ny + nz * nz);
-    if (len > 1e-6f) {
-        nx /= len;
-        ny /= len;
-        nz /= len;
-    }
-
-    return createVector(nx, ny, nz);
-}
-
 void resizeFaceArray(Mesh* m, int size) {
     if (size < 0) {
         size = m->faceAmount - size;
@@ -114,8 +89,6 @@ Mesh createMesh() {
  */
 void rescaleMesh(Mesh* mesh, float scale) {
     if (!mesh || scale == 0.0f) return;
-    puts("rescaling mesh:");
-    printf("\tby: %f\n", scale);
 
     for (int i = 0; i < mesh->vectorAmount; i++) {
         linearMult(&mesh->vectors[i], scale);

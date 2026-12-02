@@ -418,6 +418,8 @@ function LoadLevel(fileName, assetManager)
     io.input(file)
 
     local objects = {}
+    local commentMode = -1
+    local verbose = false
 
     while true do
         local line = file:read("l")
@@ -425,39 +427,55 @@ function LoadLevel(fileName, assetManager)
             break
         end
 
-        local args = Split(line, " ")
-        if args ~= nil and #args > 0 and args[1] ~= "" then
-            if args[1] == "load" and args[2] ~= nil then
-                local kind, name = args[2]:match("^([^=]+)=(.+)$")
-                if kind and name then
-                    objects[name] = {
-                        kind = kind,
-                        name = name,
-                        mutations = {}
-                    }
-                end
-            else
-                print("\n")
-                print("action: ", line)
+        if line == "comment" then
+            commentMode = 1
+        elseif line == "verbose" then
+            verbose = true
+        end
 
-                local obj = Split(line, ".")
+        if commentMode == -1 then
+            local args = Split(line, " ")
+            if args ~= nil and #args > 0 and args[1] ~= "" then
+                if args[1] == "load" and args[2] ~= nil then
+                    local kind, name = args[2]:match("^([^=]+)=(.+)$")
+                    if kind and name then
+                        objects[name] = {
+                            kind = kind,
+                            name = name,
+                            mutations = {}
+                        }
+                    end
+                else
+                    if verbose then
+                        print("\n")
+                        print("action: ", line)
+                    end
 
-                if obj ~= nil and obj[2] ~= nil then
-                    local mutator = Split(obj[2], "=")
-                    local objName = obj[1]
-                    if mutator ~= nil and mutator[2] ~= nil and objects[objName] then
-                        local mutatorKey = mutator[1]
-                        local rawValue = mutator[2]
-                        local by = Split(rawValue, ",")
+                    local obj = Split(line, ".")
 
-                        print("object: ", objName)
-                        print("mutator: ", mutatorKey)
-                        print("by: ", by)
+                    if obj ~= nil and obj[2] ~= nil then
+                        local mutator = Split(obj[2], "=")
+                        local objName = obj[1]
+                        if mutator ~= nil and mutator[2] ~= nil and objects[objName] then
+                            local mutatorKey = mutator[1]
+                            local rawValue = mutator[2]
+                            local by = Split(rawValue, ",")
 
-                        objects[objName].mutations[mutatorKey] = by
+                            if verbose then
+                                print("object: ", objName)
+                                print("mutator: ", mutatorKey)
+                                print("by: ", by)
+                            end
+
+                            objects[objName].mutations[mutatorKey] = by
+                        end
                     end
                 end
             end
+        end
+
+        if line == "end comment" then
+            commentMode = -1
         end
     end
 
@@ -465,13 +483,10 @@ function LoadLevel(fileName, assetManager)
 
     for item, values in pairs(objects) do
         local index = LoadMesh("./source/res/models/" .. values.kind .. ".mdl", assetManager)
-        print(index)
 
         if index and world then
             local meshIndex = index - 1
             applyObjectMutations(meshIndex, values.mutations)
         end
     end
-
-    PrintWorldMeshes()
 end

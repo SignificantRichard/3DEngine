@@ -7,7 +7,7 @@
 #include "mesh_extended.h"
 
 int loadAndAddModel(World* world, AssetManager* assetManager, char* filename) {
-    Mesh mesh = loadMeshFromBin(filename);
+    Mesh mesh = loadMeshFast(filename, assetManager);
     return addMeshToWorld(world, &mesh);
 }
 

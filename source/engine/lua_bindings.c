@@ -233,7 +233,6 @@ static int l_world_set_mesh_collision(lua_State* L) {
         return luaL_error(L, "mesh index %d out of range (size %d)", idx, w->worldSize);
     }
     w->meshes[idx].collision = (uint8_t)enabled;
-    printf("Mesh has set collision flag to %d\n", enabled);
     return 0;
 }
 
@@ -516,7 +515,6 @@ int l_world_rescale_mesh(lua_State* L) {
         return luaL_error(L, "mesh index %d out of range (size %d)", idx, w->worldSize);
     }
 
-    printf("RESCALING %d\n", idx);
     rescaleMesh(&w->meshes[idx], scale);
     buildMeshGpuVertices(&w->meshes[idx]);
     return 0;

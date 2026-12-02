@@ -30,14 +30,60 @@ typedef struct {
     SDL_GPUBuffer* gpuVertexBuffer;
 } Mesh;
 
+/**
+ * @brief Create a Mesh object
+ * 
+ * @return Mesh 
+ */
 Mesh createMesh();
+/**
+ * @brief Populate a mesh with the data from a file
+ * 
+ * @param filename 
+ * @return Mesh 
+ */
 Mesh loadMeshFromBin(char* filename);
+/**
+ * @brief Adds a face to the mesh
+ * 
+ * @param m 
+ * @param f 
+ */
 void addFaceToMesh(Mesh* m, Face* f);
+/**
+ * @brief Calculates normal of a mesh
+ * 
+ * @param m 
+ */
 void calculateMeshNormals(Mesh* m);
+/**
+ * @brief Sets the scale of a mesh
+ * 
+ * @param mesh 
+ * @param scale 
+ */
 void rescaleMesh(Mesh* mesh, float scale);
-Vector computeFaceNormal(Face f);
+/**
+ * @brief Prepares data for GPU
+ * 
+ * @param mesh 
+ */
 void buildMeshGpuVertices(Mesh* mesh);
+/**
+ * @brief Pushes data to GPU
+ * 
+ * @param mesh 
+ * @param device 
+ * @param copyPass 
+ * @return true 
+ * @return false 
+ */
 bool uploadMeshToGPU(Mesh* mesh, SDL_GPUDevice* device, SDL_GPUCopyPass* copyPass);
+/**
+ * @brief Frees mesh data
+ * 
+ * @param mesh 
+ */
 void destroyMesh(Mesh* mesh);
 
 #endif

@@ -29,6 +29,7 @@
 #include "controller.h"
 #include "entry.h"
 #include "lua_bindings.h"
+#include "face.h"
 
 #include <lua.h>
 #include <lauxlib.h>
@@ -36,89 +37,121 @@
 
 #include "settings.h"
 
-void plrCollisionCheck(World* world, Body* player, float PLAYER_RADIUS, float EYE_HEIGHT, float totalDist, Vector moveXZ) {
+static Vector transformPointLocalToWorld(Vector p, const Mesh* mesh) {
+    float s = (mesh->scale != 0.0f) ? mesh->scale : 1.0f;
+    Vector out = createVector(p.x * s, p.y * s, p.z * s);
+
+    /* Apply XYZ rotation matching buildModelMatrix in render.c */
+    float cx = cosf(mesh->rotation.x), sx = sinf(mesh->rotation.x);
+    float cy = cosf(mesh->rotation.y), sy = sinf(mesh->rotation.y);
+    float cz = cosf(mesh->rotation.z), sz = sinf(mesh->rotation.z);
+
+    /* Rx */
+    float y1 = out.y * cx - out.z * sx;
+    float z1 = out.y * sx + out.z * cx;
+    out.y = y1;
+    out.z = z1;
+
+    /* Ry */
+    float x2 = out.x * cy + out.z * sy;
+    float z2 = -out.x * sy + out.z * cy;
+    out.x = x2;
+    out.z = z2;
+
+    /* Rz */
+    float x3 = out.x * cz - out.y * sz;
+    float y3 = out.x * sz + out.y * cz;
+    out.x = x3;
+    out.y = y3;
+
+    out.x += mesh->position.x;
+    out.y += mesh->position.y;
+    out.z += mesh->position.z;
+    return out;
+}
+
+static Face worldFaceFromMesh(const Mesh* mesh, int faceIdx, Vector outVerts[3]) {
+    const Face* src = &mesh->faces[faceIdx];
+    outVerts[0] = transformPointLocalToWorld(*src->a, mesh);
+    outVerts[1] = transformPointLocalToWorld(*src->b, mesh);
+    outVerts[2] = transformPointLocalToWorld(*src->c, mesh);
+
+    Face wf = {
+        .a = &outVerts[0],
+        .b = &outVerts[1],
+        .c = &outVerts[2],
+        .hasUVs = src->hasUVs
+    };
+    return wf;
+}
+
+static void buildHorizontalProbeQuad(float px, float y, float pz, float r,
+                                     Vector verts[4], Face tris[2]) {
+    verts[0] = createVector(px - r, y, pz - r);
+    verts[1] = createVector(px + r, y, pz - r);
+    verts[2] = createVector(px + r, y, pz + r);
+    verts[3] = createVector(px - r, y, pz + r);
+
+    tris[0] = (Face){ .a = &verts[0], .b = &verts[1], .c = &verts[2], .hasUVs = false };
+    tris[1] = (Face){ .a = &verts[0], .b = &verts[2], .c = &verts[3], .hasUVs = false };
+}
+
+static bool playerVolumeCollidesWorld(const World* world, const Body* player,
+                                        Vector testPos, float radius, float eyeHeight) {
+    Vector probeVerts[8];
+    Face probeTris[4];
+
+    float footY = testPos.y - eyeHeight + 0.15f;
+    float midY  = testPos.y - (eyeHeight * 0.5f);
+
+    buildHorizontalProbeQuad(testPos.x, footY, testPos.z, radius, &probeVerts[0], &probeTris[0]);
+    buildHorizontalProbeQuad(testPos.x, midY,  testPos.z, radius, &probeVerts[4], &probeTris[2]);
+
+    for (int m = 0; m < world->worldSize; m++) {
+        const Mesh* mesh = &world->meshes[m];
+        if (!mesh->collision) continue;
+        if (player->model && mesh == player->model) continue;
+
+        for (int f = 0; f < mesh->faceAmount; f++) {
+            Vector wVerts[3];
+            Face wFace = worldFaceFromMesh(mesh, f, wVerts);
+
+            for (int p = 0; p < 4; p++) {
+                if (facesCollided(probeTris[p], wFace)) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+}
+void plrCollisionCheck(World* world, Body* player, float PLAYER_RADIUS,
+                       float EYE_HEIGHT, float totalDist, Vector moveXZ) {
+    if (!world || !player) return;
+
     float maxSubStep = PLAYER_RADIUS * 0.5f;
+    if (maxSubStep <= 0.0001f) maxSubStep = 0.25f;
+
     int subSteps = (int)ceilf(totalDist / maxSubStep);
     if (subSteps < 1) subSteps = 1;
     if (subSteps > 8) subSteps = 8;
 
-    Vector stepVec = createVector(moveXZ.x / subSteps, 0.0f, moveXZ.z / subSteps);
-    const float fanAngles[] = { 0.0f, -0.5236f, 0.5236f, -1.0472f, 1.0472f }; // 0, +-30 deg, +-60 deg
-    const int numAngles = 5;
+    float dx = (moveXZ.x / (float)subSteps);
+    float dz = (moveXZ.z / (float)subSteps);
 
-    int s = 0;
-    Vector rem = stepVec;
-    PLR_COLLISION_START: // helper to omit some sub ray code
-
-    // shotgun the rays to not clip inner corners
-    for (int iter = 0; iter < 3; iter++) {
-        float remLen = vectorMag(rem, blankVector());
-        if (remLen <= 0.0001f) break;
-
-        Vector dir = rem;
-        normalizeVector(&dir);
-
-        float probeReach = PLAYER_RADIUS + remLen;
-        bool foundHit = false;
-        double closestDist = DBL_MAX;
-        Vector bestNormal = blankVector();
-
-        Vector heights[2] = {
-            createVector(player->position.x, player->position.y - EYE_HEIGHT + 0.15f, player->position.z),
-            createVector(player->position.x, player->position.y - 0.15f, player->position.z)
-        };
-
-        for (int h = 0; h < 2; h++) {
-            for (int a = 0; a < numAngles; a++) {
-                Vector rayDir = rotateXZ(dir, fanAngles[a]);
-                Vector raySeg = createVector(rayDir.x * probeReach, 0.0f, rayDir.z * probeReach);
-                RaycastResult hit = raycast(heights[h], raySeg, world);
-
-                if (hit.hit && hit.distance <= probeReach && hit.distance < closestDist) {
-                    closestDist = hit.distance;
-                    bestNormal = hit.normal;
-                    foundHit = true;
-                }
-            }
+    for (int s = 0; s < subSteps; s++) {
+        Vector candidate = player->position;
+        candidate.x += dx;
+        if (!playerVolumeCollidesWorld(world, player, candidate, PLAYER_RADIUS, EYE_HEIGHT)) {
+            player->position.x = candidate.x;
         }
 
-        if (!foundHit) {
-            player->position.x += rem.x;
-            player->position.z += rem.z;
-            rem = blankVector();
-            break;
+        candidate = player->position;
+        candidate.z += dz;
+        if (!playerVolumeCollidesWorld(world, player, candidate, PLAYER_RADIUS, EYE_HEIGHT)) {
+            player->position.z = candidate.z;
         }
-
-        normalizeVector(&bestNormal);
-        bestNormal.y = 0.0f;
-        normalizeVector(&bestNormal);
-
-        if (closestDist < (double)PLAYER_RADIUS) {
-            float pushOut = (float)((double)PLAYER_RADIUS - closestDist) + 0.01f;
-            player->position.x += bestNormal.x * pushOut;
-            player->position.z += bestNormal.z * pushOut;
-        }
-
-        // Remove inward motion along wall normal and advance tangent portion
-        float vn = rem.x * bestNormal.x + rem.z * bestNormal.z;
-        if (vn < 0.0f) {
-            rem.x -= vn * bestNormal.x;
-            rem.z -= vn * bestNormal.z;
-        }
-
-        // Advance along remaining slide vector up to remaining reach
-        float slideLen = vectorMag(rem, blankVector());
-        if (slideLen > 0.0001f) {
-            player->position.x += rem.x;
-            player->position.z += rem.z;
-            rem = blankVector();
-        }
-    }
-
-    if (s < subSteps) {
-        s++;
-        rem = stepVec;
-        goto PLR_COLLISION_START;
     }
 }
 
@@ -126,6 +159,10 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
     SDL_Gamepad* gamepad = NULL;
 
     Body player = { .position = blankVector(), .rotation = blankVector(), .movementDirection = blankVector(), .speed = 0.0f };
+    
+    int playerMeshIdx = loadAndAddModel(world, assetManager, "./source/res/models/capsole.mdl");
+    player.model = &world->meshes[playerMeshIdx];
+    
     struct Camera camera = { .position = blankVector(), .rotation = blankVector() };
 
     world->character = &player;
@@ -238,6 +275,9 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
 
             camera.position = player.position;
             camera.rotation = player.rotation;
+
+            // set model position to player position
+
         }
 
         if (player.rotation.x > 1.57) {
@@ -249,6 +289,9 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
 
         // call lua
         onFrame(L, world, deltaTimeMs);
+
+        world->meshes[playerMeshIdx].position = player.position;
+        player.model = &world->meshes[playerMeshIdx];
 
         renderWorld(gpuRenderer, world, camera, assetManager);
 
