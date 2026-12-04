@@ -8,7 +8,7 @@ Usage: ./obfuscate_lua.sh -i <input.lua> -o <output.lua> [--strip-comments] [--r
 Options:
   -i, --input          Path to source Lua file
   -o, --output         Path to write obfuscated Lua file
-  --strip-comments     Remove -- single-line and --[[ ... ]] block comments first
+  --strip-comments     Remove -- single-line and --[=*[ ... ]=*] block comments first
   --rename-locals      Rename local variables to _0x... identifiers (best-effort)
   -h, --help           Show this help
 EOF
@@ -75,15 +75,22 @@ with open(input_path, "rb") as f:
 if strip_comments or rename_locals:
     src = raw.decode("utf-8")
 
+    token_pattern = (
+        r'"(?:\\\\|\\.|[^"\\\r\n])*"'
+        r"|'(?:\\\\|\\.|[^'\\\r\n])*'"
+        r"|--\[(=*)\[[\s\S]*?\]\1\]"
+        r"|\[(=*)\[[\s\S]*?\]\2\]"
+        r"|--[^\r\n]*"
+    )
+
     if strip_comments:
-        comment_re = re.compile(
-            r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|--\[\[[\s\S]*?\]\]|--[^\n]*)',
-            re.MULTILINE,
-        )
+        comment_re = re.compile(token_pattern)
         def strip_repl(m):
             tok = m.group(0)
+            if tok.startswith("--[[") or re.match(r"^--\[=+\[", tok):
+                return " "
             if tok.startswith("--"):
-                return " " if tok.startswith("--[[") else "\n"
+                return ""
             return tok
         src = comment_re.sub(strip_repl, src)
 
@@ -95,7 +102,7 @@ if strip_comments or rename_locals:
         }
         mapping = {}
         for m in re.finditer(
-            r'\blocal\s+([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)',
+            r"\blocal\s+([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)",
             src,
         ):
             for part in m.group(1).split(","):
@@ -105,20 +112,22 @@ if strip_comments or rename_locals:
                     mapping[ident] = f"_0x{h}"
 
         if mapping:
-            token_re = re.compile(
-                r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|\[\[[\s\S]*?\]\]|--[^\n]*|\b[A-Za-z_][A-Za-z0-9_]*\b)'
+            # Skip strings/comments/dot-property accesses when renaming identifiers
+            ident_re = re.compile(
+                token_pattern + r"|(?<!\.)\b[A-Za-z_][A-Za-z0-9_]*\b"
             )
             def rename_repl(m):
                 tok = m.group(0)
-                if tok.startswith(('"', "'", "[[", "--")):
+                if tok.startswith(('"', "'", "[", "--")):
                     return tok
                 return mapping.get(tok, tok)
-            src = token_re.sub(rename_repl, src)
+            src = ident_re.sub(rename_repl, src)
 
     raw = src.encode("utf-8")
 
-escaped = "".join(f"\\{b:03d}" for b in raw)
-chunks = [escaped[i:i+240] for i in range(0, len(escaped), 240)]
+escapes = [f"\\{b:03d}" for b in raw]
+step = 240 # 240 is a multiple of 4 (60 escapes per chunk)
+chunks = ["".join(escapes[i:i + step]) for i in range(0, len(escapes), step)]
 joined = '"\n.. "'.join(chunks)
 
 loader = f'''local _loader = load or loadstring

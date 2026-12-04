@@ -26,40 +26,115 @@
 //     return val;
 // }
 
+static void ensureFaceCapacity(Mesh* m, int needed) {
+    if (!m || needed <= m->faceCapacity) return;
+
+    int newCap = (m->faceCapacity > 0) ? m->faceCapacity : FACE_INCREASE_BY_ON_FULL;
+    while (newCap < needed) {
+        newCap += FACE_INCREASE_BY_ON_FULL;
+    }
+
+    Face* tempFaces = realloc(m->faces, (size_t)newCap * sizeof(Face));
+    if (!tempFaces) {
+        printf("Failed to allocate memory resizing face array\n");
+        return;
+    }
+    m->faces = tempFaces;
+    m->faceCapacity = newCap;
+
+    Vector* tempNormals = realloc(m->normals, (size_t)newCap * sizeof(Vector));
+    if (!tempNormals) {
+        printf("Failed to allocate memory resizing normals array\n");
+        return;
+    }
+    m->normals = tempNormals;
+    m->normalCapacity = newCap;
+}
+
+static void ensureGpuVertexCapacity(Mesh* m, int needed) {
+    if (!m || needed <= m->gpuVertexCount) return;
+
+    GpuVertex* verts = (GpuVertex*)realloc(m->gpuVertices, (size_t)needed * sizeof(GpuVertex));
+    if (!verts) {
+        fprintf(stderr, "Error: Failed to allocate GPU vertex buffer\n");
+        return;
+    }
+    m->gpuVertices = verts;
+    m->gpuVertexCount = needed;
+}
+
 void resizeFaceArray(Mesh* m, int size) {
+    if (!m) return;
     if (size < 0) {
         size = m->faceAmount - size;
     }
+    if (size == 0) {
+        m->faceAmount = 0;
+        m->normalAmount = 0;
+        return;
+    }
 
-    Face* tempFaces = realloc(m->faces, sizeof(Face) * size);
+    Face* tempFaces = realloc(m->faces, (size_t)size * sizeof(Face));
     if (tempFaces == NULL) {
         printf("Failed to allocate memory to resizing face array\n");
         return;
     }
     m->faces = tempFaces;
+    m->faceAmount = size;
+    if (m->faceCapacity < size) {
+        m->faceCapacity = size;
+    }
 
-    Vector* tempNormals = realloc(m->normals, sizeof(Vector) * size);
+    Vector* tempNormals = realloc(m->normals, (size_t)size * sizeof(Vector));
     if (tempNormals == NULL) {
         printf("Failed to allocate memory to resizing normals array\n");
         return;
     }
     m->normals = tempNormals;
-
-    m->faceAmount = size;
+    m->normalAmount = size;
+    if (m->normalCapacity < size) {
+        m->normalCapacity = size;
+    }
 }
 
 void resizeVectorArray(Mesh* m, int size) {
+    if (!m) return;
     if (size < 0) {
         size = m->vectorAmount - size;
     }
+    if (size == 0) {
+        m->vectorCapacity = 0;
+        if (m->vectorAmount > 0) {
+            m->vectorAmount = 0;
+        }
+        return;
+    }
 
-    Vector* temp = realloc(m->vectors, sizeof(Vector) * size);
+    Vector* temp = realloc(m->vectors, (size_t)size * sizeof(Vector));
     if (temp == NULL) {
         printf("Failed to allocate memory to resizing vector array\n");
         return;
     }
     m->vectors = temp;
-    m->vectorAmount = size;
+    m->vectorCapacity = size;
+    if (m->vectorAmount > size) {
+        m->vectorAmount = size;
+    }
+}
+
+void resizeVectorArrayBulk(Mesh* m, int blocks) {
+    if (blocks < 1) blocks = 1;
+    resizeVectorArray(m, blocks * 1024);
+}
+
+void resizeVectorArrayIfFull(Mesh* m) {
+    if (!m) return;
+    if (m->vectorAmount >= m->vectorCapacity) {
+        int target = (m->vectorCapacity > 0)
+            ? m->vectorCapacity + VERTEX_INCREASE_BY_ON_FULL
+            : VERTEX_INCREASE_BY_ON_FULL;
+        resizeVectorArray(m, target);
+    }
 }
 
 Mesh createMesh() {
@@ -71,7 +146,11 @@ Mesh createMesh() {
     m.normals = (Vector*)malloc(sizeof(Vector));
     m.vectors = (Vector*)malloc(sizeof(Vector));
     m.vectorAmount = 0;
+    m.vectorCapacity = 0;
     m.faceAmount = 0;
+    m.faceCapacity = 0;
+    m.normalAmount = 0;
+    m.normalCapacity = 0;
     m.texture = "./source/res/images/default.lif";
     m.position = blankVector();
     m.rotation = blankVector();
@@ -118,9 +197,8 @@ void buildMeshGpuVertices(Mesh* mesh) {
     }
 
     int vertCount = mesh->faceAmount * 3;
-    GpuVertex* verts = (GpuVertex*)malloc((size_t)vertCount * sizeof(GpuVertex));
-    if (!verts) {
-        fprintf(stderr, "Error: Failed to allocate GPU vertex buffer\n");
+    ensureGpuVertexCapacity(mesh, vertCount);
+    if (!mesh->gpuVertices || mesh->gpuVertexCount < vertCount) {
         return;
     }
 
@@ -128,20 +206,20 @@ void buildMeshGpuVertices(Mesh* mesh) {
 
     for (int i = 0; i < mesh->faceAmount; i++) {
         const Face* f = &mesh->faces[i];
-        Vector n = (mesh->normals != NULL) ? mesh->normals[i] : computeFaceNormal(*f);
+        Vector n = (mesh->normals != NULL && i < mesh->normalAmount)
+            ? mesh->normals[i]
+            : computeFaceNormal(*f);
 
         UV uv0 = computeTriplanarUVForPoint(*f->a, n, fallbackUVScale);
         UV uv1 = computeTriplanarUVForPoint(*f->b, n, fallbackUVScale);
         UV uv2 = computeTriplanarUVForPoint(*f->c, n, fallbackUVScale);
 
         int base = i * 3;
-        verts[base + 0] = (GpuVertex){ .pos = *f->a, .normal = n, .uv = uv0 };
-        verts[base + 1] = (GpuVertex){ .pos = *f->b, .normal = n, .uv = uv1 };
-        verts[base + 2] = (GpuVertex){ .pos = *f->c, .normal = n, .uv = uv2 };
+        mesh->gpuVertices[base + 0] = (GpuVertex){ .pos = *f->a, .normal = n, .uv = uv0 };
+        mesh->gpuVertices[base + 1] = (GpuVertex){ .pos = *f->b, .normal = n, .uv = uv1 };
+        mesh->gpuVertices[base + 2] = (GpuVertex){ .pos = *f->c, .normal = n, .uv = uv2 };
     }
 
-    free(mesh->gpuVertices);
-    mesh->gpuVertices = verts;
     mesh->gpuVertexCount = vertCount;
 }
 
@@ -208,70 +286,84 @@ bool uploadMeshToGPU(Mesh* mesh, SDL_GPUDevice* device, SDL_GPUCopyPass* copyPas
 }
 
 void calculateMeshNormals(Mesh* m) {
+    if (!m) return;
+    if (m->normalCapacity < m->faceAmount) {
+        Vector* tempNormals = realloc(m->normals, (size_t)m->faceAmount * sizeof(Vector));
+        if (!tempNormals) {
+            printf("Failed to allocate memory resizing normals array\n");
+            return;
+        }
+        m->normals = tempNormals;
+        m->normalCapacity = m->faceAmount;
+    }
     for (int i = 0; i < m->faceAmount; i++) {
         m->normals[i] = computeFaceNormal(m->faces[i]);
     }
+    m->normalAmount = m->faceAmount;
 }
 
 void addFaceToMesh(Mesh* m, Face* f) {
+    if (!m || !f || !f->a || !f->b || !f->c) return;
+
     Face newFace;
     newFace.hasUVs = f->hasUVs;
 
-    int facesSelected = 0;
+    int idxA = -1;
+    int idxB = -1;
+    int idxC = -1;
+    int foundMask = 0;
 
     for (int i = 0; i < m->vectorAmount; i++) {
         Vector v = m->vectors[i];
 
-        if (!(facesSelected & 0b100) && vectorEquals(*f->a, v)) {
-            facesSelected |= 0b100;
-            newFace.a = &m->vectors[i];
-        } else if (!(facesSelected & 0b010) && vectorEquals(*f->b, v)) {
-            facesSelected |= 0b010;
-            newFace.b = &m->vectors[i];
-        } else if (!(facesSelected & 0b001) && vectorEquals(*f->c, v)) {
-            facesSelected |= 0b001;
-            newFace.c = &m->vectors[i];
+        if (!(foundMask & 0b100) && vectorEquals(*f->a, v)) {
+            foundMask |= 0b100;
+            idxA = i;
+        } else if (!(foundMask & 0b010) && vectorEquals(*f->b, v)) {
+            foundMask |= 0b010;
+            idxB = i;
+        } else if (!(foundMask & 0b001) && vectorEquals(*f->c, v)) {
+            foundMask |= 0b001;
+            idxC = i;
         }
 
-        if (facesSelected == 7) {
+        if (foundMask == 0b111) {
             break;
         }
     }
-    
-    // Note: Keep track of indices rather than pointers across reallocs
-    int idxA = (facesSelected & 0b100) ? (int)(newFace.a - m->vectors) : -1;
-    int idxB = (facesSelected & 0b010) ? (int)(newFace.b - m->vectors) : -1;
-    int idxC = (facesSelected & 0b001) ? (int)(newFace.c - m->vectors) : -1;
 
     if (idxA == -1) {
         Vector v = createVector(f->a->x, f->a->y, f->a->z);
-        resizeVectorArray(m, -1);
-        idxA = m->vectorAmount - 1;
+        resizeVectorArrayIfFull(m);
+        idxA = m->vectorAmount++;
         m->vectors[idxA] = v;
     }
 
     if (idxB == -1) {
         Vector v = createVector(f->b->x, f->b->y, f->b->z);
-        resizeVectorArray(m, -1);
-        idxB = m->vectorAmount - 1;
+        resizeVectorArrayIfFull(m);
+        idxB = m->vectorAmount++;
         m->vectors[idxB] = v;
     }
 
     if (idxC == -1) {
         Vector v = createVector(f->c->x, f->c->y, f->c->z);
-        resizeVectorArray(m, -1);
-        idxC = m->vectorAmount - 1;
+        resizeVectorArrayIfFull(m);
+        idxC = m->vectorAmount++;
         m->vectors[idxC] = v;
     }
 
+    // Re-point after any reallocs so pointers remain valid
     newFace.a = &m->vectors[idxA];
     newFace.b = &m->vectors[idxB];
     newFace.c = &m->vectors[idxC];
 
-    resizeFaceArray(m, -1);
-    int newIdx = m->faceAmount - 1;
-    m->faces[newIdx] = newFace;
-    m->normals[newIdx] = computeFaceNormal(newFace);
+    int newFaceIdx = m->faceAmount;
+    ensureFaceCapacity(m, newFaceIdx + 1);
+    m->faceAmount = newFaceIdx + 1;
+    m->normalAmount = newFaceIdx + 1;
+    m->faces[newFaceIdx] = newFace;
+    m->normals[newFaceIdx] = computeFaceNormal(newFace);
 }
 
 Mesh loadMeshFromBin(char* filename) { // always loads mesh from the binary file
@@ -282,6 +374,7 @@ Mesh loadMeshFromBin(char* filename) { // always loads mesh from the binary file
     BinaryFileContents fileData = readBinFromFile(filename);
     if (fileData.content == NULL || fileData.size < 8) {
         fprintf(stderr, "Error: Failed to read or file too small: %s\n", filename);
+        destroyMesh(&mesh);
         return loadMeshFromBin("./source/res/models/cube.mdl"); // fallback
     }
 
@@ -294,7 +387,6 @@ Mesh loadMeshFromBin(char* filename) { // always loads mesh from the binary file
 
     size_t baseSize = 8 + (size_t)vertexAmount * 6 + (size_t)faceAmount * 6;
     size_t normalsBytes = (size_t)faceAmount * 6;
-    // size_t uvBytes = (size_t)faceAmount * 24; // 3 corners * 2 floats (4 bytes each)
 
     if (fileData.size < baseSize) {
         fprintf(stderr, "Error: Truncated mesh file: %s\n", filename);
@@ -302,39 +394,61 @@ Mesh loadMeshFromBin(char* filename) { // always loads mesh from the binary file
         return mesh;
     }
 
-    resizeVectorArray(&mesh, vertexAmount);
-    for (int i = 0; i < vertexAmount; i++) {
-        int16_t x = (int16_t)(ptr[0] | (ptr[1] << 8));
-        int16_t y = (int16_t)(ptr[2] | (ptr[3] << 8));
-        int16_t z = (int16_t)(ptr[4] | (ptr[5] << 8));
-        ptr += 6;
+    if (vertexAmount > 0) {
+        resizeVectorArray(&mesh, (int)vertexAmount);
+        if (mesh.vectorCapacity < (int)vertexAmount) {
+            free(fileData.content);
+            return mesh;
+        }
+        mesh.vectorAmount = (int)vertexAmount;
 
-        mesh.vectors[i] = createVector((float)x * RESIZE_MULT, (float)y * RESIZE_MULT, (float)z * RESIZE_MULT);
+        for (int i = 0; i < (int)vertexAmount; i++) {
+            int16_t x = (int16_t)(ptr[0] | (ptr[1] << 8));
+            int16_t y = (int16_t)(ptr[2] | (ptr[3] << 8));
+            int16_t z = (int16_t)(ptr[4] | (ptr[5] << 8));
+            ptr += 6;
+
+            mesh.vectors[i] = createVector((float)x * RESIZE_MULT, (float)y * RESIZE_MULT, (float)z * RESIZE_MULT);
+        }
     }
 
-    
-    resizeFaceArray(&mesh, faceAmount);
-    for (int i = 0; i < faceAmount; i++) {
-        uint16_t idxA = ptr[0] | (ptr[1] << 8);
-        uint16_t idxB = ptr[2] | (ptr[3] << 8);
-        uint16_t idxC = ptr[4] | (ptr[5] << 8);
-        ptr += 6;
+    if (faceAmount > 0) {
+        resizeFaceArray(&mesh, (int)faceAmount);
+        for (int i = 0; i < (int)faceAmount; i++) {
+            uint16_t idxA = ptr[0] | (ptr[1] << 8);
+            uint16_t idxB = ptr[2] | (ptr[3] << 8);
+            uint16_t idxC = ptr[4] | (ptr[5] << 8);
+            ptr += 6;
 
-        Face f;
-        f.a = &mesh.vectors[idxA];
-        f.b = &mesh.vectors[idxB];
-        f.c = &mesh.vectors[idxC];
-        f.hasUVs = false;
-        
-        mesh.faces[i] = f;
+            if (idxA >= vertexAmount || idxB >= vertexAmount || idxC >= vertexAmount) {
+                fprintf(stderr, "Error: Out-of-bounds face index in %s\n", filename);
+                free(fileData.content);
+                resizeFaceArray(&mesh, i);
+                return mesh;
+            }
+
+            Face f;
+            f.a = &mesh.vectors[idxA];
+            f.b = &mesh.vectors[idxB];
+            f.c = &mesh.vectors[idxC];
+            f.hasUVs = false;
+            
+            mesh.faces[i] = f;
+        }
     }
 
-    
     bool hasNormals = (flags & MDL_FLAG_NORMALS) || (flags == 0 && fileData.size >= baseSize + normalsBytes);
     size_t currentOffset = baseSize;
 
     if (hasNormals && fileData.size >= currentOffset + normalsBytes) {
-        for (int i = 0; i < faceAmount; i++) {
+        if (mesh.normalCapacity < (int)faceAmount && faceAmount > 0) {
+            Vector* tempNormals = realloc(mesh.normals, (size_t)faceAmount * sizeof(Vector));
+            if (tempNormals) {
+                mesh.normals = tempNormals;
+                mesh.normalCapacity = (int)faceAmount;
+            }
+        }
+        for (int i = 0; i < (int)faceAmount; i++) {
             int16_t nx = (int16_t)(ptr[0] | (ptr[1] << 8));
             int16_t ny = (int16_t)(ptr[2] | (ptr[3] << 8));
             int16_t nz = (int16_t)(ptr[4] | (ptr[5] << 8));
@@ -346,6 +460,7 @@ Mesh loadMeshFromBin(char* filename) { // always loads mesh from the binary file
                 (float)nz * NORMAL_INV_SCALE
             );
         }
+        mesh.normalAmount = (int)faceAmount;
         currentOffset += normalsBytes;
     } else {
         calculateMeshNormals(&mesh);
@@ -364,6 +479,15 @@ void destroyMesh(Mesh* mesh) {
     free(mesh->faces);
     free(mesh->normals);
     free(mesh->gpuVertices);
+    mesh->vectors = NULL;
+    mesh->faces = NULL;
+    mesh->normals = NULL;
     mesh->gpuVertices = NULL;
+    mesh->vectorAmount = 0;
+    mesh->vectorCapacity = 0;
+    mesh->faceAmount = 0;
+    mesh->faceCapacity = 0;
+    mesh->normalAmount = 0;
+    mesh->normalCapacity = 0;
     mesh->gpuVertexCount = 0;
 }

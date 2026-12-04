@@ -6,6 +6,9 @@
 #include "vector.h"
 #include "face.h"
 
+#define FACE_INCREASE_BY_ON_FULL 1024
+#define VERTEX_INCREASE_BY_ON_FULL 3072
+
 typedef struct {
     Vector pos;
     Vector normal;
@@ -17,10 +20,13 @@ typedef struct {
     char* texture; // texture names.
     Face* faces; // array of pointers to vector array
     int faceAmount;
+    int faceCapacity;
     Vector* normals; // array of face normals (parallel to faces)
     int normalAmount;
+    int normalCapacity;
     Vector* vectors; // vector array
     int vectorAmount;
+    int vectorCapacity;
     Vector position;
     Vector rotation;
     float scale;
