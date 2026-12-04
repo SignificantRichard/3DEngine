@@ -5,12 +5,13 @@
 #include "ui_render.h"
 
 static SDL_GPUShader* loadUiShader(SDL_GPUDevice* device, const char* path,
-    SDL_GPUShaderStage stage,
-    Uint32 uniformBuffers, Uint32 samplers) {
+                                   SDL_GPUShaderStage stage,
+                                   Uint32 uniformBuffers, Uint32 samplers) {
     size_t size = 0;
     void* code = SDL_LoadFile(path, &size);
-    if (!code) {
+    if (!code || size == 0) {
         SDL_Log("Failed to load UI shader '%s': %s", path, SDL_GetError());
+        if (code) SDL_free(code);
         return NULL;
     }
 
@@ -40,8 +41,8 @@ bool initUiRenderer(UiRenderer* ui, Renderer* gpuRenderer,
     }
 
     memset(ui, 0, sizeof(*ui));
-    ui->screenWidth = screenWidth;
-    ui->screenHeight = screenHeight;
+    ui->screenWidth = (screenWidth > 0.0f) ? screenWidth : 1.0f;
+    ui->screenHeight = (screenHeight > 0.0f) ? screenHeight : 1.0f;
 
     SDL_GPUDevice* device = gpuRenderer->device;
 
@@ -75,7 +76,7 @@ bool initUiRenderer(UiRenderer* ui, Renderer* gpuRenderer,
     colorTarget.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
     colorTarget.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     colorTarget.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-    colorTarget.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    colorTarget.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
     colorTarget.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     colorTarget.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
 
@@ -118,13 +119,24 @@ bool initUiRenderer(UiRenderer* ui, Renderer* gpuRenderer,
         return false;
     }
 
-    SDL_GPUBufferCreateInfo bufInfo = {0};
-    bufInfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
-    bufInfo.size = (Uint32)(sizeof(UiVertex) * 6);
+    SDL_GPUBufferCreateInfo vbufInfo = {0};
+    vbufInfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+    vbufInfo.size = (Uint32)(sizeof(UiVertex) * 6);
 
-    ui->quadBuffer = SDL_CreateGPUBuffer(device, &bufInfo);
+    ui->quadBuffer = SDL_CreateGPUBuffer(device, &vbufInfo);
     if (!ui->quadBuffer) {
         SDL_Log("Failed to create UI quad buffer: %s", SDL_GetError());
+        destroyUiRenderer(ui, gpuRenderer);
+        return false;
+    }
+
+    SDL_GPUTransferBufferCreateInfo xferInfo = {0};
+    xferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    xferInfo.size = (Uint32)(sizeof(UiVertex) * 6);
+
+    ui->transferBuffer = SDL_CreateGPUTransferBuffer(device, &xferInfo);
+    if (!ui->transferBuffer) {
+        SDL_Log("Failed to create UI transfer buffer: %s", SDL_GetError());
         destroyUiRenderer(ui, gpuRenderer);
         return false;
     }
@@ -132,9 +144,17 @@ bool initUiRenderer(UiRenderer* ui, Renderer* gpuRenderer,
     return true;
 }
 
-void renderLabelGPU(UiRenderer* ui, Renderer* gpuRenderer, const Label* label) {
-    if (!ui || !ui->pipeline || !ui->sampler || !ui->quadBuffer ||
-        !gpuRenderer || !gpuRenderer->device || !gpuRenderer->window ||
+void setUiViewportSize(UiRenderer* ui, float screenWidth, float screenHeight) {
+    if (!ui) return;
+    if (screenWidth > 0.0f) ui->screenWidth = screenWidth;
+    if (screenHeight > 0.0f) ui->screenHeight = screenHeight;
+}
+
+void renderLabelGPU(UiRenderer* ui, Renderer* gpuRenderer,
+                    SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
+                    Label* label) {
+    if (!ui || !ui->pipeline || !ui->sampler || !ui->quadBuffer || !ui->transferBuffer ||
+        !gpuRenderer || !gpuRenderer->device || !cmd || !swapchain ||
         !label || !label->gpuTexture || label->size.x <= 0 || label->size.y <= 0) {
         return;
     }
@@ -156,48 +176,24 @@ void renderLabelGPU(UiRenderer* ui, Renderer* gpuRenderer, const Label* label) {
         { x0, y1, 0.0f, 1.0f },
     };
 
-    SDL_GPUTransferBufferCreateInfo xferInfo = {0};
-    xferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    xferInfo.size = (Uint32)sizeof(quad);
-
-    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device, &xferInfo);
-    if (!transfer) {
-        return;
-    }
-
-    void* mapped = SDL_MapGPUTransferBuffer(device, transfer, false);
+    void* mapped = SDL_MapGPUTransferBuffer(device, ui->transferBuffer, true);
     if (!mapped) {
-        SDL_ReleaseGPUTransferBuffer(device, transfer);
         return;
     }
     memcpy(mapped, quad, sizeof(quad));
-    SDL_UnmapGPUTransferBuffer(device, transfer);
-
-    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
-    if (!cmd) {
-        SDL_ReleaseGPUTransferBuffer(device, transfer);
-        return;
-    }
-
-    SDL_GPUTexture* swapchain = NULL;
-    if (!SDL_AcquireGPUSwapchainTexture(cmd, gpuRenderer->window, &swapchain, NULL, NULL) || !swapchain) {
-        SDL_ReleaseGPUTransferBuffer(device, transfer);
-        SDL_CancelGPUCommandBuffer(cmd);
-        return;
-    }
+    SDL_UnmapGPUTransferBuffer(device, ui->transferBuffer);
 
     SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
     if (copyPass) {
-        SDL_GPUTransferBufferLocation src = { .transfer_buffer = transfer, .offset = 0 };
+        SDL_GPUTransferBufferLocation src = { .transfer_buffer = ui->transferBuffer, .offset = 0 };
         SDL_GPUBufferRegion dst = { .buffer = ui->quadBuffer, .offset = 0, .size = (Uint32)sizeof(quad) };
         SDL_UploadToGPUBuffer(copyPass, &src, &dst, false);
         SDL_EndGPUCopyPass(copyPass);
     }
-    SDL_ReleaseGPUTransferBuffer(device, transfer);
 
     SDL_GPUColorTargetInfo colorTarget = {0};
     colorTarget.texture = swapchain;
-    colorTarget.load_op = SDL_GPU_LOADOP_LOAD; // preserve 3D scene drawn by renderWorld
+    colorTarget.load_op = SDL_GPU_LOADOP_LOAD;
     colorTarget.store_op = SDL_GPU_STOREOP_STORE;
 
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &colorTarget, 1, NULL);
@@ -221,8 +217,6 @@ void renderLabelGPU(UiRenderer* ui, Renderer* gpuRenderer, const Label* label) {
         SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
         SDL_EndGPURenderPass(pass);
     }
-
-    SDL_SubmitGPUCommandBuffer(cmd);
 }
 
 void destroyUiRenderer(UiRenderer* ui, Renderer* gpuRenderer) {
@@ -231,6 +225,10 @@ void destroyUiRenderer(UiRenderer* ui, Renderer* gpuRenderer) {
     }
     SDL_GPUDevice* device = gpuRenderer->device;
 
+    if (ui->transferBuffer) {
+        SDL_ReleaseGPUTransferBuffer(device, ui->transferBuffer);
+        ui->transferBuffer = NULL;
+    }
     if (ui->quadBuffer) {
         SDL_ReleaseGPUBuffer(device, ui->quadBuffer);
         ui->quadBuffer = NULL;

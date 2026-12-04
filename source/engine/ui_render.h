@@ -17,15 +17,20 @@ typedef struct {
     SDL_GPUGraphicsPipeline* pipeline;
     SDL_GPUSampler* sampler;
     SDL_GPUBuffer* quadBuffer;
+    SDL_GPUTransferBuffer* transferBuffer;
     float screenWidth;
     float screenHeight;
 } UiRenderer;
 
 bool initUiRenderer(UiRenderer* ui, Renderer* gpuRenderer,
-    const char* vertSpvPath, const char* fragSpvPath,
-    float screenWidth, float screenHeight);
+                    const char* vertSpvPath, const char* fragSpvPath,
+                    float screenWidth, float screenHeight);
 
-void renderLabelGPU(UiRenderer* ui, Renderer* gpuRenderer, const Label* label);
+void setUiViewportSize(UiRenderer* ui, float screenWidth, float screenHeight);
+
+void renderLabelGPU(UiRenderer* ui, Renderer* gpuRenderer,
+                    SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
+                    Label* label);
 
 void destroyUiRenderer(UiRenderer* ui, Renderer* gpuRenderer);
 

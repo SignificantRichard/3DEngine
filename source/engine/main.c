@@ -172,15 +172,19 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
     const uint64_t freq = SDL_GetPerformanceFrequency();
     const double targetFrameSec = (FRAME_RATE > 0.0) ? (1.0 / (double)FRAME_RATE) : 0.0;
 
-    TTF_Font* font = createFirstAvailableFont(14.0f);
-    Label fpsLabel = createLabel(font, "FPS: --.-", 8, 8);
-    if (gpuRenderer) {
-        syncLabelTexture(&fpsLabel, gpuRenderer->device);
-    }
-
     uint64_t frameStart = SDL_GetPerformanceCounter();
     double deltaTimeMs = (targetFrameSec > 0.0) ? (targetFrameSec * 1000.0) : 16.667;
+    
     // uint64_t tick = 0;
+
+    // add ui elements (test)
+    TTF_Font* defaultFont = createFirstAvailableFont(128);
+    Label label = createLabel(defaultFont, "TEST", 0, 0);
+    bool synced = syncLabelTexture(&label, gpuRenderer->device);
+
+    if (synced) {
+        puts("Synced and created");
+    }
 
     onLoad(L);
     uploadWorldMeshesToGPU(world, gpuRenderer->device);
@@ -293,7 +297,15 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
         world->meshes[playerMeshIdx].position = player.position;
         player.model = &world->meshes[playerMeshIdx];
 
-        renderWorld(gpuRenderer, world, camera, assetManager);
+        SDL_GPUCommandBuffer* cmd = NULL;
+        SDL_GPUTexture* swapchain = NULL;
+        Uint32 fbW = 0, fbH = 0;
+
+        if (beginWorldRender(gpuRenderer, world, camera, assetManager, &cmd, &swapchain, &fbW, &fbH)) {
+            setUiViewportSize(uiRenderer, (float)fbW, (float)fbH);
+            renderLabelGPU(uiRenderer, gpuRenderer, cmd, swapchain, &label);
+            SDL_SubmitGPUCommandBuffer(cmd);
+        }
 
         if (targetFrameSec > 0.0) {
             uint64_t beforeSleep = SDL_GetPerformanceCounter();
@@ -318,8 +330,8 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
     }
 
     destroyUiRenderer(uiRenderer, gpuRenderer);
-    destroyLabel(&fpsLabel, gpuRenderer ? gpuRenderer->device : NULL);
-    destroyFont(font);
+    destroyLabel(&label, gpuRenderer ? gpuRenderer->device : NULL);
+    destroyFont(defaultFont);
 }
 
 static const luaL_Reg engine_funcs[] = {
@@ -375,7 +387,7 @@ int main(int argc, char* argv[]) {
     }
 
     UiRenderer uiRenderer;
-    if (!initUiRenderer(&uiRenderer, &gpuRenderer, "./source/res/shaders/ui.vert.spv", "./source/res/shaders/mesh.frag.spv", INTERNAL_WIDTH, INTERNAL_HEIGHT)) {
+    if (!initUiRenderer(&uiRenderer, &gpuRenderer, "./source/res/shaders/ui.vert.spv", "./source/res/shaders/ui.frag.spv", INTERNAL_WIDTH, INTERNAL_HEIGHT)) {
         return 1;
     }
 

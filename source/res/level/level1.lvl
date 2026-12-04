@@ -1,5 +1,3 @@
-verbose
-
 load cube=c1
 c1.pos=0,-10,0
 c1.collide=1

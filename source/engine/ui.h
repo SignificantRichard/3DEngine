@@ -27,17 +27,13 @@ typedef struct {
 } Label;
 
 TTF_Font* createFont(const char* fontPath, int fontSize);
-
 void destroyFont(TTF_Font* font);
 
 Label createLabel(TTF_Font* font, const char* text, int x, int y);
-
 bool syncLabelTexture(Label* label, SDL_GPUDevice* device);
-
 void destroyLabel(Label* label, SDL_GPUDevice* device);
 
 TTF_Font* createFirstAvailableFont(float fontSize);
-
 int setLabelText(Label* label, const char* newText);
 
 #endif

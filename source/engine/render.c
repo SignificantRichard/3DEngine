@@ -358,12 +358,41 @@ void renderMesh(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
 }
 
 void renderWorld(Renderer* r, World* world, struct Camera camera, AssetManager* assetManager) {
-    if (!r || !r->device || !r->pipeline || !world || !assetManager) return;
+    SDL_GPUCommandBuffer* cmd = NULL;
+    if (beginWorldRender(r, world, camera, assetManager, &cmd, NULL, NULL, NULL) && cmd) {
+        SDL_SubmitGPUCommandBuffer(cmd);
+    }
+}
+
+void destroyRenderer(Renderer* r) {
+    if (!r) return;
+
+    if (r->device) {
+        SDL_WaitForGPUIdle(r->device);
+        if (r->pipeline) SDL_ReleaseGPUGraphicsPipeline(r->device, r->pipeline);
+        if (r->depthTexture) SDL_ReleaseGPUTexture(r->device, r->depthTexture);
+        if (r->sampler) SDL_ReleaseGPUSampler(r->device, r->sampler);
+        if (r->window) SDL_ReleaseWindowFromGPUDevice(r->device, r->window);
+        SDL_DestroyGPUDevice(r->device);
+    }
+
+    memset(r, 0, sizeof(*r));
+}
+
+bool beginWorldRender(Renderer* r, World* world, struct Camera camera, AssetManager* assetManager,
+                      SDL_GPUCommandBuffer** outCmd, SDL_GPUTexture** outSwapchain,
+                      Uint32* outW, Uint32* outH) {
+    if (outCmd) *outCmd = NULL;
+    if (outSwapchain) *outSwapchain = NULL;
+    if (outW) *outW = 0;
+    if (outH) *outH = 0;
+
+    if (!r || !r->device || !r->pipeline || !world || !assetManager) return false;
 
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(r->device);
     if (!cmd) {
         fprintf(stderr, "SDL_AcquireGPUCommandBuffer failed: %s\n", SDL_GetError());
-        return;
+        return false;
     }
 
     SDL_GPUTexture* swapchainTex = NULL;
@@ -371,17 +400,17 @@ void renderWorld(Renderer* r, World* world, struct Camera camera, AssetManager* 
     if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, r->window, &swapchainTex, &w, &h)) {
         fprintf(stderr, "SDL_WaitAndAcquireGPUSwapchainTexture failed: %s\n", SDL_GetError());
         SDL_CancelGPUCommandBuffer(cmd);
-        return;
+        return false;
     }
 
     if (!swapchainTex || w == 0 || h == 0) {
         SDL_SubmitGPUCommandBuffer(cmd);
-        return;
+        return false;
     }
 
     if (!ensureDepthTexture(r, w, h)) {
         SDL_CancelGPUCommandBuffer(cmd);
-        return;
+        return false;
     }
 
     SDL_GPUColorTargetInfo colorTarget = {0};
@@ -400,7 +429,7 @@ void renderWorld(Renderer* r, World* world, struct Camera camera, AssetManager* 
     if (!pass) {
         fprintf(stderr, "SDL_BeginGPURenderPass failed: %s\n", SDL_GetError());
         SDL_CancelGPUCommandBuffer(cmd);
-        return;
+        return false;
     }
 
     SDL_BindGPUGraphicsPipeline(pass, r->pipeline);
@@ -415,20 +444,10 @@ void renderWorld(Renderer* r, World* world, struct Camera camera, AssetManager* 
     }
 
     SDL_EndGPURenderPass(pass);
-    SDL_SubmitGPUCommandBuffer(cmd);
-}
 
-void destroyRenderer(Renderer* r) {
-    if (!r) return;
-
-    if (r->device) {
-        SDL_WaitForGPUIdle(r->device);
-        if (r->pipeline) SDL_ReleaseGPUGraphicsPipeline(r->device, r->pipeline);
-        if (r->depthTexture) SDL_ReleaseGPUTexture(r->device, r->depthTexture);
-        if (r->sampler) SDL_ReleaseGPUSampler(r->device, r->sampler);
-        if (r->window) SDL_ReleaseWindowFromGPUDevice(r->device, r->window);
-        SDL_DestroyGPUDevice(r->device);
-    }
-
-    memset(r, 0, sizeof(*r));
+    if (outCmd) *outCmd = cmd;
+    if (outSwapchain) *outSwapchain = swapchainTex;
+    if (outW) *outW = w;
+    if (outH) *outH = h;
+    return true;
 }

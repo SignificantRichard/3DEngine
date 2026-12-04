@@ -143,13 +143,13 @@ void destroyFont(TTF_Font* font) {
 
 Label createLabel(TTF_Font* font, const char* text, int x, int y) {
     Label label = {0};
-    label.position = (Vector2D){ x, y };
-    label.offset   = (Vector2F){ 0.0f, 0.0f };
-    label.font     = font;
-    label.text     = dupString(text ? text : "");
-    label.color    = (SDL_Color){ 255, 255, 255, 255 };
+    label.position   = (Vector2D){ x, y };
+    label.offset     = (Vector2F){ 0.0f, 0.0f };
+    label.font       = font;
+    label.text       = dupString(text ? text : "");
+    label.color      = (SDL_Color){ 255, 255, 255, 255 };
     label.gpuTexture = NULL;
-    label.dirty    = true;
+    label.dirty      = true;
     return label;
 }
 
@@ -212,25 +212,25 @@ void destroyLabel(Label* label, SDL_GPUDevice* device) {
 }
 
 TTF_Font* createFirstAvailableFont(float fontSize) {
-    #if defined(_WIN32)
-        const char* candidates[] = {
-            "C:\\Windows\\Fonts\\segoeui.ttf",
-            "C:\\Windows\\Fonts\\arial.ttf",
-            "C:\\Windows\\Fonts\\tahoma.ttf"
-        };
-    #elif defined(__APPLE__)
-        const char* candidates[] = {
-            "/System/Library/Fonts/Supplemental/Arial.ttf",
-            "/System/Library/Fonts/Helvetica.ttc",
-            "/Library/Fonts/Arial.ttf"
-        };
-    #else
-        const char* candidates[] = {
-            "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/liberation2/LiberationSans-Regular.ttf",
-            "/usr/share/fonts/noto/NotoSans-Regular.ttf"
-        };
-    #endif
+#if defined(_WIN32)
+    const char* candidates[] = {
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "C:\\Windows\\Fonts\\arial.ttf",
+        "C:\\Windows\\Fonts\\tahoma.ttf"
+    };
+#elif defined(__APPLE__)
+    const char* candidates[] = {
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/Library/Fonts/Arial.ttf"
+    };
+#else
+    const char* candidates[] = {
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/liberation2/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf"
+    };
+#endif
 
     size_t count = sizeof(candidates) / sizeof(candidates[0]);
     for (size_t i = 0; i < count; ++i) {
