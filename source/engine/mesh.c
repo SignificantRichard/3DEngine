@@ -16,16 +16,6 @@
 #define MDL_FLAG_NORMALS 0x01
 #define MDL_FLAG_UVS     0x02
 
-// static float readFloatLE(const uint8_t* ptr) {
-//     uint32_t bits = (uint32_t)ptr[0]
-//                   | ((uint32_t)ptr[1] << 8)
-//                   | ((uint32_t)ptr[2] << 16)
-//                   | ((uint32_t)ptr[3] << 24);
-//     float val;
-//     memcpy(&val, &bits, sizeof(float));
-//     return val;
-// }
-
 static void ensureFaceCapacity(Mesh* m, int needed) {
     if (!m || needed <= m->faceCapacity) return;
 
@@ -52,7 +42,8 @@ static void ensureFaceCapacity(Mesh* m, int needed) {
 }
 
 static void ensureGpuVertexCapacity(Mesh* m, int needed) {
-    if (!m || needed <= m->gpuVertexCount) return;
+    if (!m || needed <= m->gpuVertexCount)
+        return;
 
     GpuVertex* verts = (GpuVertex*)realloc(m->gpuVertices, (size_t)needed * sizeof(GpuVertex));
     if (!verts) {
@@ -475,19 +466,23 @@ Mesh loadMeshFromBin(char* filename) { // always loads mesh from the binary file
 
 void destroyMesh(Mesh* mesh) {
     // WILL DESTROY ALL SHALLOW CLONED MESHES
-    free(mesh->vectors);
-    free(mesh->faces);
-    free(mesh->normals);
-    free(mesh->gpuVertices);
+    if (mesh->vectorAmount != -1) { // prevent double free
+        free(mesh->vectors);
+        free(mesh->faces);
+        free(mesh->normals);
+        free(mesh->gpuVertices);
+    } else {
+        printf("Double free prevention activated, did you mean to do this?\n\tKIND: %s\n\tTEXTURE: %s\n", mesh->kind, mesh->texture);
+    }
     mesh->vectors = NULL;
     mesh->faces = NULL;
     mesh->normals = NULL;
     mesh->gpuVertices = NULL;
-    mesh->vectorAmount = 0;
-    mesh->vectorCapacity = 0;
-    mesh->faceAmount = 0;
-    mesh->faceCapacity = 0;
-    mesh->normalAmount = 0;
-    mesh->normalCapacity = 0;
-    mesh->gpuVertexCount = 0;
+    mesh->vectorAmount = -1;
+    mesh->vectorCapacity = -1;
+    mesh->faceAmount = -1;
+    mesh->faceCapacity = -1;
+    mesh->normalAmount = -1;
+    mesh->normalCapacity = -1;
+    mesh->gpuVertexCount = -1;
 }

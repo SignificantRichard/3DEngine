@@ -5,6 +5,9 @@
 #include "image.h"
 #include "files.h"
 
+// NOTE: .lif in it's current format has a out of bounds exception and only supports 256 colors.
+// Need to update the format
+
 static inline int clamp(int val, int min, int max) {
     if (val < min) return min;
     if (val > max) return max;

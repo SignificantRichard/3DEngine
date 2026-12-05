@@ -63,6 +63,8 @@ LUA_OUT="./project_build/source/lua" # Change to ./project_build/res/lua if your
 mkdir -p "$LUA_OUT"
 
 read -r -p "Obfuscate lua? (Y/n) " OBF
+echo "[WARNING] LUA can still be deobfuscated! This is NOT an anti-piracy method!"
+echo "See Steam SDK or other packages for actual DRM protections!"
 OBF="${OBF:-Y}" # Default to Y if the user just hits Enter
 
 if [[ "$OBF" == "Y" || "$OBF" == "y" ]]; then
