@@ -70,100 +70,115 @@ static Vector transformPointLocalToWorld(Vector p, const Mesh* mesh) {
     return out;
 }
 
-static Face worldFaceFromMesh(const Mesh* mesh, int faceIdx, Vector outVerts[3]) {
-    const Face* src = &mesh->faces[faceIdx];
-    outVerts[0] = transformPointLocalToWorld(*src->a, mesh);
-    outVerts[1] = transformPointLocalToWorld(*src->b, mesh);
-    outVerts[2] = transformPointLocalToWorld(*src->c, mesh);
+static bool facesCollideBetweenSteps(
+    const Mesh* meshA, Face faceA, Vector deltaA,
+    const Mesh* meshB, Face faceB, Vector deltaB
+) {
+    if (!meshA || !meshB || !faceA.a || !faceA.b || !faceA.c || !faceB.a || !faceB.b || !faceB.c) {
+        return false;
+    }
 
-    Face wf = {
-        .a = &outVerts[0],
-        .b = &outVerts[1],
-        .c = &outVerts[2],
-        .hasUVs = src->hasUVs
-    };
-    return wf;
+    Vector a0 = transformPointLocalToWorld(*faceA.a, meshA);
+    Vector a1 = transformPointLocalToWorld(*faceA.b, meshA);
+    Vector a2 = transformPointLocalToWorld(*faceA.c, meshA);
+
+    Vector b0 = transformPointLocalToWorld(*faceB.a, meshB);
+    Vector b1 = transformPointLocalToWorld(*faceB.b, meshB);
+    Vector b2 = transformPointLocalToWorld(*faceB.c, meshB);
+
+    Face worldA = createFace(&a0, &a1, &a2);
+    Face worldB = createFace(&b0, &b1, &b2);
+
+    return facesCollidedSwept(worldA, deltaA, worldB, deltaB) != 0;
 }
 
-static void buildHorizontalProbeQuad(float px, float y, float pz, float r,
-                                     Vector verts[4], Face tris[2]) {
-    verts[0] = createVector(px - r, y, pz - r);
-    verts[1] = createVector(px + r, y, pz - r);
-    verts[2] = createVector(px + r, y, pz + r);
-    verts[3] = createVector(px - r, y, pz + r);
+static bool modelsCollideBetweenSteps(
+    const Mesh* meshA, Vector deltaA,
+    const Mesh* meshB, Vector deltaB
+) {
+    if (!meshA || !meshB || !meshA->faces || !meshB->faces) {
+        return false;
+    }
 
-    tris[0] = (Face){ .a = &verts[0], .b = &verts[1], .c = &verts[2], .hasUVs = false };
-    tris[1] = (Face){ .a = &verts[0], .b = &verts[2], .c = &verts[3], .hasUVs = false };
-}
-
-static bool playerVolumeCollidesWorld(const World* world, const Body* player,
-                                        Vector testPos, float radius, float eyeHeight) {
-    Vector probeVerts[8];
-    Face probeTris[4];
-
-    float footY = testPos.y - eyeHeight + 0.15f;
-    float midY  = testPos.y - (eyeHeight * 0.5f);
-
-    buildHorizontalProbeQuad(testPos.x, footY, testPos.z, radius, &probeVerts[0], &probeTris[0]);
-    buildHorizontalProbeQuad(testPos.x, midY,  testPos.z, radius, &probeVerts[4], &probeTris[2]);
-
-    for (int m = 0; m < world->worldSize; m++) {
-        const Mesh* mesh = &world->meshes[m];
-        if (!mesh->collision) continue;
-        if (player->model && mesh == player->model) continue;
-
-        for (int f = 0; f < mesh->faceAmount; f++) {
-            Vector wVerts[3];
-            Face wFace = worldFaceFromMesh(mesh, f, wVerts);
-
-            for (int p = 0; p < 4; p++) {
-                if (facesCollided(probeTris[p], wFace)) {
-                    return true;
-                }
+    for (int i = 0; i < meshA->faceAmount; i++) {
+        for (int j = 0; j < meshB->faceAmount; j++) {
+            if (facesCollideBetweenSteps(meshA, meshA->faces[i], deltaA, meshB, meshB->faces[j], deltaB)) {
+                return true;
             }
         }
     }
 
     return false;
 }
-void plrCollisionCheck(World* world, Body* player, float PLAYER_RADIUS,
-                       float EYE_HEIGHT, float totalDist, Vector moveXZ) {
-    if (!world || !player) return;
 
-    float maxSubStep = PLAYER_RADIUS * 0.5f;
-    if (maxSubStep <= 0.0001f) maxSubStep = 0.25f;
+static bool tryMoveAxis(
+    World* world,
+    Mesh* playerMesh,
+    Vector* pos,
+    float deltaX,
+    float deltaZ
+) {
+    Vector stepDelta = createVector(deltaX, 0.0f, deltaZ);
+    if (vectorMag(stepDelta, blankVector()) <= 1e-6f) {
+        return false;
+    }
 
-    int subSteps = (int)ceilf(totalDist / maxSubStep);
-    if (subSteps < 1) subSteps = 1;
-    if (subSteps > 8) subSteps = 8;
+    playerMesh->position = *pos;
 
-    float dx = (moveXZ.x / (float)subSteps);
-    float dz = (moveXZ.z / (float)subSteps);
-
-    for (int s = 0; s < subSteps; s++) {
-        Vector candidate = player->position;
-        candidate.x += dx;
-        if (!playerVolumeCollidesWorld(world, player, candidate, PLAYER_RADIUS, EYE_HEIGHT)) {
-            player->position.x = candidate.x;
+    for (int m = 0; m < world->worldSize; m++) {
+        Mesh* candidate = &world->meshes[m];
+        if (!candidate || candidate == playerMesh || !candidate->collision) {
+            continue;
         }
 
-        candidate = player->position;
-        candidate.z += dz;
-        if (!playerVolumeCollidesWorld(world, player, candidate, PLAYER_RADIUS, EYE_HEIGHT)) {
-            player->position.z = candidate.z;
+        if (modelsCollideBetweenSteps(playerMesh, stepDelta, candidate, blankVector())) {
+            return true; // Blocked on this axis
         }
     }
+
+    pos->x += deltaX;
+    pos->z += deltaZ;
+    return false;
+}
+
+void plrCollisionCheck(World* world, Body* player, float totalDist, Vector moveXZ) {
+    if (!world || !player || !player->model || totalDist <= 0.0001f) {
+        return;
+    }
+
+    Mesh* playerMesh = player->model;
+    Vector origMeshPos = playerMesh->position;
+    Vector nextPos = player->position;
+
+    tryMoveAxis(world, playerMesh, &nextPos, moveXZ.x, 0.0f);
+    tryMoveAxis(world, playerMesh, &nextPos, 0.0f, moveXZ.z);
+
+    player->position.x = nextPos.x;
+    player->position.z = nextPos.z;
+    playerMesh->position = origMeshPos;
 }
 
 void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* gpuRenderer, UiRenderer* uiRenderer) {
     SDL_Gamepad* gamepad = NULL;
 
-    Body player = { .position = blankVector(), .rotation = blankVector(), .movementDirection = blankVector(), .speed = 0.0f };
+    Body player = {
+        .position = blankVector(),
+        .rotation = blankVector(),
+        .movementDirection = blankVector(),
+        .velocity = blankVector(),
+        .speed = 0.0f,
+        .hipHeight = 1.0f,
+        .eyeHeight = 1.65f,
+        .touchingGround = 0
+    };
     
     int playerMeshIdx = loadAndAddModel(world, assetManager, "./source/res/models/capsole.mdl");
     player.model = &world->meshes[playerMeshIdx];
     
-    struct Camera camera = { .position = blankVector(), .rotation = blankVector() };
+    Camera camera = { .position = blankVector(), .rotation = blankVector() };
+
+    pushLuaCamera(L, &camera);
+    lua_setglobal(L, "camera");
 
     world->character = &player;
 
@@ -221,47 +236,47 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
         preframe(L, world, deltaTimeMs);
 
         {
+            float dt = (float)(deltaTimeMs * 0.001);
+            if (dt > 0.05f) dt = 0.05f; // clamp spike on frame stalls
+
             Vector origin = createVector(player.position.x, player.position.y + 1.0f, player.position.z);
-            RaycastResult ray = raycast(origin, createVector(0.0f, player.velocity.y - 20.0f, 0.0f), world);
+            RaycastResult ray = raycast(origin, createVector(0.0f, player.velocity.y * dt - 20.0f, 0.0f), world);
 
-            if (ray.hit) {
-                float nextY = player.position.y + player.velocity.y;
-                float groundY = ray.position.y + player.hipHeight;
-
-                if (nextY <= groundY && (groundY - nextY) <= (player.hipHeight + 0.5f)) {
-                    player.position.y = groundY;
-                    player.velocity.y = 0.0f;
-                    player.touchingGround = 1;
-                } else {
-                    if (player.velocity.y > -TERMINAL_VELOCITY) {
-                        player.velocity.y -= GRAVITY * deltaTimeMs * 0.0001f;
-                    }
-                    player.touchingGround = 0;
-                }
-            } else {
+            if (!player.touchingGround || player.velocity.y < 0.0f) {
                 if (player.velocity.y > -TERMINAL_VELOCITY) {
-                    player.velocity.y -= GRAVITY * deltaTimeMs * 0.0001f;
+                    player.velocity.y -= GRAVITY * dt;
+                    if (player.velocity.y < -TERMINAL_VELOCITY) {
+                        player.velocity.y = -TERMINAL_VELOCITY;
+                    }
                 }
+            }
+
+            float nextY = player.position.y + player.velocity.y * dt;
+            float groundY = ray.position.y + player.hipHeight;
+
+            if (ray.hit && player.velocity.y <= 0.0f && nextY <= groundY && (groundY - nextY) <= (player.hipHeight + 0.5f)) {
+                player.position.y = groundY;
+                player.velocity.y = 0.0f;
+                player.touchingGround = 1;
+            } else {
+                player.position.y = nextY;
                 player.touchingGround = 0;
             }
         }
 
         { // movement direction
             pollInput(L, &player, deltaTimeMs, gamepad);
-            vectorAdd(&player.rotation, &player.rotationDirection);
+            vectorAdd(&camera.rotation, &player.rotationDirection);
 
             if (player.rotation.x > 1.57f) {
-                player.rotation.x = 1.57f;
+                camera.rotation.x = 1.57f;
             } else if (player.rotation.x < -1.57f) {
-                player.rotation.x = -1.57f;
+                camera.rotation.x = -1.57f;
             }
 
-            const float PLAYER_RADIUS = 1.5f;
-            const float EYE_HEIGHT = 2.0f;
-
             Vector wishDir = blankVector();
-            wishDir.x = cosf(player.rotation.y) * player.movementDirection.x + sinf(player.rotation.y) * player.movementDirection.z;
-            wishDir.z = -sinf(player.rotation.y) * player.movementDirection.x + cosf(player.rotation.y) * player.movementDirection.z;
+            wishDir.x = cosf(camera.rotation.y) * player.movementDirection.x + sinf(camera.rotation.y) * player.movementDirection.z;
+            wishDir.z = -sinf(camera.rotation.y) * player.movementDirection.x + cosf(camera.rotation.y) * player.movementDirection.z;
 
             Vector moveXZ = createVector(wishDir.x, 0.0f, wishDir.z);
             linearMult(&moveXZ, player.speed);
@@ -271,31 +286,24 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
                 goto SKIP_MOVEMENT;
             }
 
-            plrCollisionCheck(world, &player, PLAYER_RADIUS, EYE_HEIGHT, totalDist, moveXZ);
+            plrCollisionCheck(world, &player, totalDist, moveXZ);
 
             SKIP_MOVEMENT:
 
-            player.position.y += player.velocity.y * deltaTimeMs;
-
             camera.position = player.position;
-            camera.rotation = player.rotation;
-
-            // set model position to player position
-
         }
 
-        if (player.rotation.x > 1.57) {
-            player.rotation.x = 1.57;
-        } else if (player.rotation.x < -1.57) {
-            player.rotation.x = -1.57;
+        if (camera.rotation.x > 1.57) {
+            camera.rotation.x = 1.57;
+        } else if (camera.rotation.x < -1.57) {
+            camera.rotation.x = -1.57;
         }
-        camera.rotation = player.rotation;
+        player.rotation.z = camera.rotation.z;
 
+        world->meshes[playerMeshIdx].position = player.position;
         // call lua
         onFrame(L, world, deltaTimeMs);
 
-        world->meshes[playerMeshIdx].position = player.position;
-        player.model = &world->meshes[playerMeshIdx];
 
         SDL_GPUCommandBuffer* cmd = NULL;
         SDL_GPUTexture* swapchain = NULL;
@@ -322,7 +330,7 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
         deltaTimeMs = ((double)(frameEnd - frameStart) * 1000.0) / (double)freq;
         frameStart = frameEnd;
 
-        // tick++;
+        player.model = &world->meshes[playerMeshIdx];
     }
 
     if (gamepad) {

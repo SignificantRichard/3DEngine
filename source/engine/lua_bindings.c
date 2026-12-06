@@ -156,6 +156,44 @@ static int l_body_newindex(lua_State* L) {
     return luaL_error(L, "unknown or read-only Body field '%s'", key);
 }
 
+/* ---------------- Camera ---------------- */
+
+LuaCamera* pushLuaCamera(lua_State* L, Camera* camera) {
+    LuaCamera* lc = (LuaCamera*)lua_newuserdatauv(L, sizeof(LuaCamera), 0);
+    lc->ptr = camera;
+    luaL_getmetatable(L, MT_CAMERA);
+    lua_setmetatable(L, -2);
+    return lc;
+}
+
+Camera* checkLuaCamera(lua_State* L, int idx) {
+    LuaCamera* lc = (LuaCamera*)luaL_checkudata(L, idx, MT_CAMERA);
+    if (!lc->ptr) {
+        luaL_error(L, "Camera reference is NULL");
+    }
+    return lc->ptr;
+}
+
+static int l_camera_index(lua_State* L) {
+    Camera* c = checkLuaCamera(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "position") == 0) { pushLuaVectorRef(L, &c->position); return 1; }
+    if (strcmp(key, "rotation") == 0) { pushLuaVectorRef(L, &c->rotation); return 1; }
+
+    return luaL_error(L, "unknown Camera field '%s'", key);
+}
+
+static int l_camera_newindex(lua_State* L) {
+    Camera* c = checkLuaCamera(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "position") == 0) { c->position = *checkLuaVector(L, 3); return 0; }
+    if (strcmp(key, "rotation") == 0) { c->rotation = *checkLuaVector(L, 3); return 0; }
+
+    return luaL_error(L, "unknown or read-only Camera field '%s'", key);
+}
+
 LuaWorld* pushLuaWorld(lua_State* L, World* world) {
     LuaWorld* lw = (LuaWorld*)lua_newuserdatauv(L, sizeof(LuaWorld), 0);
     lw->ptr = world;
@@ -327,6 +365,12 @@ void registerLuaTypes(lua_State* L) {
     lua_pushcfunction(L, l_world_set_mesh_collision); lua_setfield(L, -2, "setMeshCollision");
     lua_pushcfunction(L, l_world_set_mesh_texture); lua_setfield(L, -2, "setMeshTexture");
     lua_pushcfunction(L, l_world_rescale_mesh); lua_setfield(L, -2, "rescaleMesh");
+    lua_pop(L, 1);
+
+    // Camera metatable
+    luaL_newmetatable(L, MT_CAMERA);
+    lua_pushcfunction(L, l_camera_index);    lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_camera_newindex); lua_setfield(L, -2, "__newindex");
     lua_pop(L, 1);
 
     luaL_newmetatable(L, MT_ASSET_MANAGER);

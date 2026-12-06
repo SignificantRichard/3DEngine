@@ -27,5 +27,7 @@ Face createFace(Vector* a, Vector* b, Vector* c);
 Vector computeFaceNormal(Face f);
 
 int facesCollided(Face a, Face b);
+int facesCollidedSwept(Face a, Vector deltaA, Face b, Vector deltaB);
+float triMaxEdgeLength(Vector p0, Vector p1, Vector p2);
 
 #endif

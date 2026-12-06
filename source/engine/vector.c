@@ -42,7 +42,9 @@ void linearSub(Vector* v, float a) {
 }
 
 int vectorEquals(Vector v1, Vector v2) {
-    return !(v1.x - v2.x + v1.y - v2.y + v1.z - v2.z);
+    return fabsf(v1.x - v2.x) <= 1e-6f &&
+           fabsf(v1.y - v2.y) <= 1e-6f &&
+           fabsf(v1.z - v2.z) <= 1e-6f;
 }
 
 void vectorAdd(Vector* v, Vector* a) {

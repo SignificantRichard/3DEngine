@@ -136,7 +136,7 @@ static Mat4 buildModelMatrix(const Mesh* mesh) {
     return mat4Multiply(t, mat4Multiply(r, s));
 }
 
-static Mat4 buildViewMatrix(struct Camera camera) {
+static Mat4 buildViewMatrix(Camera camera) {
     Mat4 r = mat4InverseRotateXYZ(camera.rotation);
     Mat4 t = mat4Translate(-camera.position.x, -camera.position.y, -camera.position.z);
     return mat4Multiply(r, t);
@@ -357,7 +357,7 @@ void renderMesh(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
     SDL_DrawGPUPrimitives(pass, (Uint32)mesh->gpuVertexCount, 1, 0, 0);
 }
 
-void renderWorld(Renderer* r, World* world, struct Camera camera, AssetManager* assetManager) {
+void renderWorld(Renderer* r, World* world, Camera camera, AssetManager* assetManager) {
     SDL_GPUCommandBuffer* cmd = NULL;
     if (beginWorldRender(r, world, camera, assetManager, &cmd, NULL, NULL, NULL) && cmd) {
         SDL_SubmitGPUCommandBuffer(cmd);
@@ -379,7 +379,7 @@ void destroyRenderer(Renderer* r) {
     memset(r, 0, sizeof(*r));
 }
 
-bool beginWorldRender(Renderer* r, World* world, struct Camera camera, AssetManager* assetManager,
+bool beginWorldRender(Renderer* r, World* world, Camera camera, AssetManager* assetManager,
                       SDL_GPUCommandBuffer** outCmd, SDL_GPUTexture** outSwapchain,
                       Uint32* outW, Uint32* outH) {
     if (outCmd) *outCmd = NULL;

@@ -3,6 +3,9 @@ import struct
 import trimesh
 import numpy as np
 
+RESIZE_MULT = 0.0001
+INV_RESIZE_MULT = 1.0 / RESIZE_MULT
+
 
 def convert_model(input_path, output_path):
     loaded = trimesh.load(input_path, force="mesh")
@@ -11,7 +14,12 @@ def convert_model(input_path, output_path):
     else:
         mesh = loaded
 
-    if not hasattr(mesh, "vertices") or not hasattr(mesh, "faces") or len(mesh.vertices) == 0 or len(mesh.faces) == 0:
+    if (
+        not hasattr(mesh, "vertices")
+        or not hasattr(mesh, "faces")
+        or len(mesh.vertices) == 0
+        or len(mesh.faces) == 0
+    ):
         raise ValueError("Model contains no vertices or faces.")
 
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
@@ -25,12 +33,14 @@ def convert_model(input_path, output_path):
         and len(mesh.visual.uv) == len(vertices)
     )
 
-    min_val = vertices.min()
-    max_val = vertices.max()
-    if max_val != min_val:
-        scaled_verts = ((vertices - min_val) / (max_val - min_val) * 65535 - 32768).astype(np.int16)
-    else:
-        scaled_verts = np.zeros_like(vertices, dtype=np.int16)
+    # Preserve local coordinates relative to (0, 0, 0) matching RESIZE_MULT (0.0001f) in mesh.c
+    scaled_verts = np.clip(
+        np.round(vertices * INV_RESIZE_MULT), -32767, 32767
+    ).astype(np.int16)
+
+    out_of_range = np.any((vertices * INV_RESIZE_MULT < -32767) | (vertices * INV_RESIZE_MULT > 32767))
+    if out_of_range:
+        print(f"Warning: {input_path} has vertices exceeding +/-3.2767 units; clamped to int16 bounds.")
 
     # Quantize unit normals [-1.0, 1.0] to int16 [-32767, 32767]
     scaled_normals = np.clip(np.round(face_normals * 32767.0), -32767, 32767).astype(np.int16)

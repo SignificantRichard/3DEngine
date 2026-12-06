@@ -39,7 +39,7 @@ function OnInput(inputTable, dt, mouseDelta, controllerButtons, leftTrigger, rig
     end
 
     if IsKeyHeld(Keycode.KEYCODE_SPACE, inputTable) and world.character.touchingGround then
-        world.character.velocity.y = 0.2
+        world.character.velocity.y = 30
     end
 
     if IsKeyHeld(Keycode.KEYCODE_LSHIFT, inputTable) and world.character.touchingGround then
@@ -76,11 +76,11 @@ function OnInput(inputTable, dt, mouseDelta, controllerButtons, leftTrigger, rig
     end
 
     if rightStick and dt then
-        world.character.rotation.y = world.character.rotation.y + (mouseDelta.x + rightStick.x * 10) / -10 / dt
-        world.character.rotation.x = world.character.rotation.x + (mouseDelta.y + rightStick.y * 10) / -10 / dt
+        camera.rotation.y = camera.rotation.y + (mouseDelta.x + rightStick.x * 10) / -10 / dt
+        camera.rotation.x = camera.rotation.x + (mouseDelta.y + rightStick.y * 10) / -10 / dt
     elseif dt then
-        world.character.rotation.y = world.character.rotation.y + mouseDelta.x / -10 / dt
-        world.character.rotation.x = world.character.rotation.x + mouseDelta.y / -10 / dt
+        camera.rotation.y = camera.rotation.y + mouseDelta.x / -10 / dt
+        camera.rotation.x = camera.rotation.x + mouseDelta.y / -10 / dt
     end
 
     if IsKeyHeld(Keycode.KEYCODE_P, inputTable) then -- debug

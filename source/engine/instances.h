@@ -4,20 +4,21 @@
 #include "vector.h"
 #include "mesh.h"
 
-struct Camera {
+typedef struct {
     Vector position;
     Vector rotation;
-};
+} Camera;
 
 typedef struct {
-    Vector movementDirection;
     Vector position;
     Vector rotation;
+    Vector movementDirection;
     Vector rotationDirection;
     Vector velocity;
-    int touchingGround;
-    float hipHeight;
     float speed;
+    float hipHeight;
+    float eyeHeight;
+    uint8_t touchingGround;
     Mesh* model;
 } Body;
 

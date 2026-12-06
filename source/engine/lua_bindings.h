@@ -13,6 +13,7 @@
 #define MT_VECTOR "Engine.Vector"
 #define MT_BODY   "Engine.Body"
 #define MT_WORLD  "Engine.World"
+#define MT_CAMERA "Engine.Camera"
 #define MT_ASSET_MANAGER "AssetManager"
 
 typedef struct {
@@ -35,6 +36,10 @@ typedef struct {
     World* ptr; // non-owning pointer to mutable C World
 } LuaWorld;
 
+typedef struct {
+    Camera* ptr; // non-owning pointer to mutable C Camera
+} LuaCamera;
+
 void registerLuaTypes(lua_State* L);
 
 Vector* lua_vec_target(LuaVector* lv);
@@ -46,6 +51,9 @@ LuaWorld*  pushLuaWorld(lua_State* L, World* world);
 Vector* checkLuaVector(lua_State* L, int idx);
 Body*   checkLuaBody(lua_State* L, int idx);
 World*  checkLuaWorld(lua_State* L, int idx);
+
+LuaCamera* pushLuaCamera(lua_State* L, Camera* camera);
+Camera*    checkLuaCamera(lua_State* L, int idx);
 
 int l_load_mesh(lua_State* L);
 int l_loadTexture(lua_State* L);
