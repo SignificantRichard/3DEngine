@@ -6,9 +6,14 @@ c1.tex=default
 c1.siz=100
 
 load cube=c2
-c2.pos=0,0, 20
+c2.pos=0,0,-30
 c2.collide=1
 c2.siz=10
+
+load cube=c3
+c3.pos=0,-20,-30
+c3.collide=1
+c3.siz=20
 
 comment
 

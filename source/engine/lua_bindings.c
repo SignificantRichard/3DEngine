@@ -1,8 +1,16 @@
+/**
+ * Lua is bound here.
+ * If any errors happen when editing while not being lua, trace from this file
+ * :/
+*/
+
 #include "lua_bindings.h"
 #include "mesh.h"
 #include "ray.h"
 #include "asset_manager.h"
 #include "mesh_extended.h"
+#include <lauxlib.h>
+#include <lua.h>
 #include <string.h>
 
 LuaVector* pushLuaVector(lua_State* L, Vector v) {
@@ -328,54 +336,6 @@ static int l_world_newindex(lua_State* L) {
     return luaL_error(L, "unknown or read-only World field '%s'", key);
 }
 
-void registerLuaTypes(lua_State* L) {
-    // Vector metatable
-    luaL_newmetatable(L, MT_VECTOR);
-    lua_pushcfunction(L, l_vec_index);    lua_setfield(L, -2, "__index");
-    lua_pushcfunction(L, l_vec_newindex); lua_setfield(L, -2, "__newindex");
-    lua_pushcfunction(L, l_vec_add);      lua_setfield(L, -2, "__add");
-    lua_pushcfunction(L, l_vec_sub);      lua_setfield(L, -2, "__sub");
-    lua_pushcfunction(L, l_vec_mul);      lua_setfield(L, -2, "__mul");
-    lua_pushcfunction(L, l_vec_tostring); lua_setfield(L, -2, "__tostring");
-    lua_pop(L, 1);
-
-    // Global Vector constructor
-    lua_pushcfunction(L, l_vec_new);
-    lua_setglobal(L, "Vector");
-
-    // Global engine functions
-    lua_pushcfunction(L, l_load_mesh);
-    lua_setglobal(L, "LoadMesh");
-
-    // Body metatable
-    luaL_newmetatable(L, MT_BODY);
-    lua_pushcfunction(L, l_body_index);    lua_setfield(L, -2, "__index");
-    lua_pushcfunction(L, l_body_newindex); lua_setfield(L, -2, "__newindex");
-    lua_pop(L, 1);
-
-    // World metatable
-    luaL_newmetatable(L, MT_WORLD);
-    lua_pushcfunction(L, l_world_index);        lua_setfield(L, -2, "__index");
-    lua_pushcfunction(L, l_world_newindex);     lua_setfield(L, -2, "__newindex");
-    lua_pushcfunction(L, l_world_get_mesh_pos); lua_setfield(L, -2, "getMeshPosition");
-    lua_pushcfunction(L, l_world_set_mesh_pos); lua_setfield(L, -2, "setMeshPosition");
-    lua_pushcfunction(L, l_world_get_mesh_rot); lua_setfield(L, -2, "getMeshRotation");
-    lua_pushcfunction(L, l_world_set_mesh_rot); lua_setfield(L, -2, "setMeshRotation");
-    lua_pushcfunction(L, l_world_get_mesh_collision); lua_setfield(L, -2, "getMeshCollision");
-    lua_pushcfunction(L, l_world_set_mesh_collision); lua_setfield(L, -2, "setMeshCollision");
-    lua_pushcfunction(L, l_world_set_mesh_texture); lua_setfield(L, -2, "setMeshTexture");
-    lua_pushcfunction(L, l_world_rescale_mesh); lua_setfield(L, -2, "rescaleMesh");
-    lua_pop(L, 1);
-
-    // Camera metatable
-    luaL_newmetatable(L, MT_CAMERA);
-    lua_pushcfunction(L, l_camera_index);    lua_setfield(L, -2, "__index");
-    lua_pushcfunction(L, l_camera_newindex); lua_setfield(L, -2, "__newindex");
-    lua_pop(L, 1);
-
-    luaL_newmetatable(L, MT_ASSET_MANAGER);
-}
-
 /* ---------------- AssetManager ---------------- */
 
 LuaAssetManager* pushLuaAssetManager(lua_State* L, AssetManager* am) {
@@ -562,4 +522,657 @@ int l_world_rescale_mesh(lua_State* L) {
     rescaleMesh(&w->meshes[idx], scale);
     buildMeshGpuVertices(&w->meshes[idx]);
     return 0;
+}
+
+/* ---------------- UI Helpers ---------------- */
+
+static SDL_GPUDevice* resolveGPUDevice(lua_State* L, int idx, SDL_GPUDevice* fallback) {
+    if (fallback) return fallback;
+    if (idx > 0 && lua_islightuserdata(L, idx)) {
+        return (SDL_GPUDevice*)lua_touserdata(L, idx);
+    }
+    lua_getglobal(L, "gpuDevice");
+    if (lua_islightuserdata(L, -1)) {
+        SDL_GPUDevice* dev = (SDL_GPUDevice*)lua_touserdata(L, -1);
+        lua_pop(L, 1);
+        return dev;
+    }
+    lua_pop(L, 1);
+    return NULL;
+}
+
+static bool looksLikeFontPath(const char* s) {
+    if (!s) return false;
+    size_t len = strlen(s);
+    if (len < 4) return false;
+    const char* ext = s + len - 4;
+    return (SDL_strcasecmp(ext, ".ttf") == 0 ||
+    SDL_strcasecmp(ext, ".otf") == 0 ||
+    SDL_strcasecmp(ext, ".ttc") == 0);
+}
+
+static TTF_Font* resolveFont(lua_State* L, int idx) {
+    if (lua_islightuserdata(L, idx)) {
+        return (TTF_Font*)lua_touserdata(L, idx);
+    }
+    if (lua_isstring(L, idx) && looksLikeFontPath(lua_tostring(L, idx))) {
+        const char* path = lua_tostring(L, idx);
+        int size = (int)luaL_optinteger(L, idx + 1, 18);
+        return createFont(path, size);
+    }
+    lua_getglobal(L, "defaultFont");
+    if (lua_islightuserdata(L, -1)) {
+        TTF_Font* f = (TTF_Font*)lua_touserdata(L, -1);
+        lua_pop(L, 1);
+        if (f) return f;
+    } else {
+        lua_pop(L, 1);
+    }
+    return createFirstAvailableFont(18.0f);
+}
+
+static Vector2D readLuaVec2D(lua_State* L, int xIdx, int yIdxIfTwoArgs) {
+    if (luaL_testudata(L, xIdx, MT_VECTOR) != NULL) {
+        Vector* v = checkLuaVector(L, xIdx);
+        return (Vector2D){ .x = (int)v->x, .y = (int)v->y };
+    }
+    if (lua_istable(L, xIdx)) {
+        Vector2D out = { 0, 0 };
+        lua_getfield(L, xIdx, "x");
+        if (!lua_isnil(L, -1)) {
+            out.x = (int)luaL_checkinteger(L, -1);
+            lua_pop(L, 1);
+            lua_getfield(L, xIdx, "y");
+            out.y = (int)luaL_optinteger(L, -1, 0);
+            lua_pop(L, 1);
+        } else {
+            lua_pop(L, 1);
+            lua_rawgeti(L, xIdx, 1);
+            out.x = (int)luaL_checkinteger(L, -1);
+            lua_pop(L, 1);
+            lua_rawgeti(L, xIdx, 2);
+            out.y = (int)luaL_optinteger(L, -1, 0);
+            lua_pop(L, 1);
+        }
+        return out;
+    }
+    int x = (int)luaL_checkinteger(L, xIdx);
+    int y = (int)luaL_checkinteger(L, yIdxIfTwoArgs);
+    return (Vector2D){ .x = x, .y = y };
+}
+
+static void applyBoxedLabelMove(UIBoxedLabel* bl, Vector2D newPos, SDL_GPUDevice* device) {
+    if (!bl) return;
+    bl->position = newPos;
+    bl->panel.position = newPos;
+    bl->label.position = (Vector2D){
+        .x = newPos.x + (int)bl->panel.padding,
+        .y = newPos.y + (int)bl->panel.padding
+    };
+    if (device) {
+        updateUIBoxedLabel(device, bl);
+    }
+}
+
+/* ---------------- TextLabel ---------------- */
+
+LuaTextLabel* pushLuaTextLabel(lua_State* L, Label* ptr) {
+    LuaTextLabel* lt = (LuaTextLabel*)lua_newuserdatauv(L, sizeof(LuaTextLabel), 0);
+    lt->ptr = ptr;
+    lt->label = ptr ? *ptr : (Label){0};
+    luaL_getmetatable(L, MT_TEXTLABEL);
+    lua_setmetatable(L, -2);
+    return lt;
+}
+
+LuaTextLabel* pushLuaTextLabelOwned(lua_State* L, Label label) {
+    LuaTextLabel* lt = (LuaTextLabel*)lua_newuserdatauv(L, sizeof(LuaTextLabel), 0);
+    lt->label = label;
+    lt->ptr = &lt->label;
+    luaL_getmetatable(L, MT_TEXTLABEL);
+    lua_setmetatable(L, -2);
+    return lt;
+}
+
+Label* checkLuaTextLabel(lua_State* L, int idx) {
+    LuaTextLabel* lt = (LuaTextLabel*)luaL_checkudata(L, idx, MT_TEXTLABEL);
+    return lt->ptr ? lt->ptr : &lt->label;
+}
+
+static Label buildLabelFromLua(lua_State* L, int startArg) {
+    bool isFontPtr = lua_islightuserdata(L, startArg);
+    bool isFontPath = !isFontPtr && lua_isstring(L, startArg) && looksLikeFontPath(lua_tostring(L, startArg));
+    TTF_Font* font = resolveFont(L, startArg);
+
+    int nextArg = isFontPtr ? (startArg + 1) :
+    (isFontPath ? (startArg + 2) : startArg);
+
+    const char* text = luaL_optstring(L, nextArg, "");
+    int x = (int)luaL_optinteger(L, nextArg + 1, 0);
+    int y = (int)luaL_optinteger(L, nextArg + 2, 0);
+    return createLabel(font, text, x, y);
+}
+
+static int l_create_text_label(lua_State* L) {
+    Label lbl = buildLabelFromLua(L, 1);
+    pushLuaTextLabelOwned(L, lbl);
+    return 1;
+}
+
+static int l_label_move(lua_State* L) {
+    Label* lbl = checkLuaTextLabel(L, 1);
+    lbl->position = readLuaVec2D(L, 2, 3);
+    return 0;
+}
+
+static int l_label_index(lua_State* L) {
+    Label* lbl = checkLuaTextLabel(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "x") == 0)    { lua_pushinteger(L, lbl->position.x); return 1; }
+    if (strcmp(key, "y") == 0)    { lua_pushinteger(L, lbl->position.y); return 1; }
+    if (strcmp(key, "text") == 0) { lua_pushstring(L, lbl->text ? lbl->text : ""); return 1; }
+    if (strcmp(key, "position") == 0) {
+        pushLuaVector(L, createVector((float)lbl->position.x, (float)lbl->position.y, 0.0f));
+        return 1;
+    }
+
+    lua_getmetatable(L, 1);
+    lua_getfield(L, -1, key);
+    return 1;
+}
+
+static int l_label_newindex(lua_State* L) {
+    Label* lbl = checkLuaTextLabel(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "position") == 0) { lbl->position = readLuaVec2D(L, 3, 4); return 0; }
+    if (strcmp(key, "x") == 0)        { lbl->position.x = (int)luaL_checkinteger(L, 3); return 0; }
+    if (strcmp(key, "y") == 0)        { lbl->position.y = (int)luaL_checkinteger(L, 3); return 0; }
+    if (strcmp(key, "text") == 0) {
+        const char* txt = luaL_checkstring(L, 3);
+        setLabelText(lbl, txt);
+        SDL_GPUDevice* dev = resolveGPUDevice(L, 0, NULL);
+        if (dev) {
+            syncLabelTexture(lbl, dev);
+        }
+        return 0;
+    }
+
+    return luaL_error(L, "unknown or read-only TextLabel field '%s'", key);
+}
+
+/* ---------------- Box ---------------- */
+
+LuaBox* pushLuaBox(lua_State* L, UIBox* box) {
+    LuaBox* lb = (LuaBox*)lua_newuserdatauv(L, sizeof(LuaBox), 0);
+    lb->ptr = box;
+    lb->box = box ? *box : (UIBox){0};
+    luaL_getmetatable(L, MT_BOX);
+    lua_setmetatable(L, -2);
+    return lb;
+}
+
+LuaBox* pushLuaBoxOwned(lua_State* L, UIBox box) {
+    LuaBox* lb = (LuaBox*)lua_newuserdatauv(L, sizeof(LuaBox), 0);
+    lb->box = box;
+    lb->ptr = &lb->box;
+    luaL_getmetatable(L, MT_BOX);
+    lua_setmetatable(L, -2);
+    return lb;
+}
+
+UIBox* checkLuaBox(lua_State* L, int idx) {
+    LuaBox* lb = (LuaBox*)luaL_checkudata(L, idx, MT_BOX);
+    return lb->ptr ? lb->ptr : &lb->box;
+}
+
+static int l_create_box(lua_State* L) {
+    int x = (int)luaL_optinteger(L, 1, 0);
+    int y = (int)luaL_optinteger(L, 2, 0);
+    int w = (int)luaL_optinteger(L, 3, 100);
+    int h = (int)luaL_optinteger(L, 4, 100);
+    pushLuaBoxOwned(L, createUIBox(x, y, w, h));
+    return 1;
+}
+
+static int l_box_move(lua_State* L) {
+    UIBox* box = checkLuaBox(L, 1);
+    box->position = readLuaVec2D(L, 2, 3);
+    return 0;
+}
+
+static int l_box_index(lua_State* L) {
+    UIBox* box = checkLuaBox(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "x") == 0)      { lua_pushinteger(L, box->position.x); return 1; }
+    if (strcmp(key, "y") == 0)      { lua_pushinteger(L, box->position.y); return 1; }
+    if (strcmp(key, "width") == 0 || strcmp(key, "w") == 0)  { lua_pushinteger(L, box->size.x); return 1; }
+    if (strcmp(key, "height") == 0 || strcmp(key, "h") == 0) { lua_pushinteger(L, box->size.y); return 1; }
+    if (strcmp(key, "position") == 0) {
+        pushLuaVector(L, createVector((float)box->position.x, (float)box->position.y, 0.0f));
+        return 1;
+    }
+
+    lua_getmetatable(L, 1);
+    lua_getfield(L, -1, key);
+    return 1;
+}
+
+static int l_box_newindex(lua_State* L) {
+    UIBox* box = checkLuaBox(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "position") == 0) { box->position = readLuaVec2D(L, 3, 4); return 0; }
+    if (strcmp(key, "x") == 0)        { box->position.x = (int)luaL_checkinteger(L, 3); return 0; }
+    if (strcmp(key, "y") == 0)        { box->position.y = (int)luaL_checkinteger(L, 3); return 0; }
+    if (strcmp(key, "width") == 0 || strcmp(key, "w") == 0)  { box->size.x = (int)luaL_checkinteger(L, 3); return 0; }
+    if (strcmp(key, "height") == 0 || strcmp(key, "h") == 0) { box->size.y = (int)luaL_checkinteger(L, 3); return 0; }
+    if (strcmp(key, "borderRadius") == 0) { box->borderRadius = (uint8_t)luaL_checkinteger(L, 3); return 0; }
+    if (strcmp(key, "padding") == 0)      { box->padding = (int16_t)luaL_checkinteger(L, 3); return 0; }
+
+    return luaL_error(L, "unknown or read-only Box field '%s'", key);
+}
+
+/* ---------------- BoxedLabel ---------------- */
+
+LuaBoxedLabel* pushLuaBoxedLabel(lua_State* L, UIBoxedLabel* boxedLabel) {
+    LuaBoxedLabel* lbl = (LuaBoxedLabel*)lua_newuserdatauv(L, sizeof(LuaBoxedLabel), 0);
+    lbl->ptr = boxedLabel;
+    lbl->boxedLabel = boxedLabel ? *boxedLabel : (UIBoxedLabel){0};
+    luaL_getmetatable(L, MT_BOXEDLABEL);
+    lua_setmetatable(L, -2);
+    return lbl;
+}
+
+LuaBoxedLabel* pushLuaBoxedLabelOwned(lua_State* L, UIBoxedLabel boxedLabel) {
+    LuaBoxedLabel* lbl = (LuaBoxedLabel*)lua_newuserdatauv(L, sizeof(LuaBoxedLabel), 0);
+    lbl->boxedLabel = boxedLabel;
+    lbl->ptr = &lbl->boxedLabel;
+    luaL_getmetatable(L, MT_BOXEDLABEL);
+    lua_setmetatable(L, -2);
+    return lbl;
+}
+
+UIBoxedLabel* checkLuaBoxedLabel(lua_State* L, int idx) {
+    LuaBoxedLabel* lbl = (LuaBoxedLabel*)luaL_checkudata(L, idx, MT_BOXEDLABEL);
+    return lbl->ptr ? lbl->ptr : &lbl->boxedLabel;
+}
+
+static UIBoxedLabel buildBoxedLabelFromLua(lua_State* L, int startArg, SDL_GPUDevice* dev) {
+    SDL_GPUDevice* device = resolveGPUDevice(L, 0, dev);
+    int arg = startArg;
+    if (lua_islightuserdata(L, arg)) {
+        device = (SDL_GPUDevice*)lua_touserdata(L, arg);
+        arg++;
+    }
+
+    bool isFontPtr = lua_islightuserdata(L, arg);
+    bool isFontPath = !isFontPtr && lua_isstring(L, arg) && looksLikeFontPath(lua_tostring(L, arg));
+    TTF_Font* font = resolveFont(L, arg);
+    arg += isFontPtr ? 1 : (isFontPath ? 2 : 0);
+
+    const char* text = luaL_optstring(L, arg, "");
+    int x = (int)luaL_optinteger(L, arg + 1, 0);
+    int y = (int)luaL_optinteger(L, arg + 2, 0);
+    uint16_t padding = (uint16_t)luaL_optinteger(L, arg + 3, 8);
+    uint8_t radius = (uint8_t)luaL_optinteger(L, arg + 4, 4);
+
+    return createUIBoxedLabel(device, font, text, x, y, padding, radius);
+}
+
+static int l_create_boxed_label(lua_State* L) {
+    UIBoxedLabel bl = buildBoxedLabelFromLua(L, 1, NULL);
+    pushLuaBoxedLabelOwned(L, bl);
+    return 1;
+}
+
+static int l_boxed_label_move(lua_State* L) {
+    UIBoxedLabel* bl = checkLuaBoxedLabel(L, 1);
+    Vector2D pos = readLuaVec2D(L, 2, 3);
+    SDL_GPUDevice* dev = resolveGPUDevice(L, 0, NULL);
+    applyBoxedLabelMove(bl, pos, dev);
+    return 0;
+}
+
+static int l_boxed_label_index(lua_State* L) {
+    UIBoxedLabel* bl = checkLuaBoxedLabel(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "x") == 0)    { lua_pushinteger(L, bl->position.x); return 1; }
+    if (strcmp(key, "y") == 0)    { lua_pushinteger(L, bl->position.y); return 1; }
+    if (strcmp(key, "text") == 0) { lua_pushstring(L, bl->label.text ? bl->label.text : ""); return 1; }
+    if (strcmp(key, "position") == 0) {
+        pushLuaVector(L, createVector((float)bl->position.x, (float)bl->position.y, 0.0f));
+        return 1;
+    }
+
+    lua_getmetatable(L, 1);
+    lua_getfield(L, -1, key);
+    return 1;
+}
+
+static int l_boxed_label_newindex(lua_State* L) {
+    UIBoxedLabel* bl = checkLuaBoxedLabel(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "position") == 0) {
+        SDL_GPUDevice* dev = resolveGPUDevice(L, 0, NULL);
+        applyBoxedLabelMove(bl, readLuaVec2D(L, 3, 4), dev);
+        return 0;
+    }
+    if (strcmp(key, "x") == 0) {
+        Vector2D pos = bl->position;
+        pos.x = (int)luaL_checkinteger(L, 3);
+        applyBoxedLabelMove(bl, pos, resolveGPUDevice(L, 0, NULL));
+        return 0;
+    }
+    if (strcmp(key, "y") == 0) {
+        Vector2D pos = bl->position;
+        pos.y = (int)luaL_checkinteger(L, 3);
+        applyBoxedLabelMove(bl, pos, resolveGPUDevice(L, 0, NULL));
+        return 0;
+    }
+    if (strcmp(key, "text") == 0) {
+        setLabelText(&bl->label, luaL_checkstring(L, 3));
+        SDL_GPUDevice* dev = resolveGPUDevice(L, 0, NULL);
+        if (dev) updateUIBoxedLabel(dev, bl);
+        return 0;
+    }
+
+    return luaL_error(L, "unknown or read-only BoxedLabel field '%s'", key);
+}
+
+/* ---------------- UIHandle ---------------- */
+
+LuaUIHandle* pushLuaUIHandle(lua_State* L, UIHandle handle, UIElementKind kind,
+                             UIManager* manager, SDL_GPUDevice* device) {
+    LuaUIHandle* lh = (LuaUIHandle*)lua_newuserdatauv(L, sizeof(LuaUIHandle), 0);
+    lh->handle = handle;
+    lh->kind = kind;
+    lh->manager = manager;
+    lh->device = device;
+    luaL_getmetatable(L, MT_UIHANDLE);
+    lua_setmetatable(L, -2);
+    return lh;
+}
+
+LuaUIHandle* checkLuaUIHandle(lua_State* L, int idx) {
+    return (LuaUIHandle*)luaL_checkudata(L, idx, MT_UIHANDLE);
+}
+
+static int l_ui_handle_move(lua_State* L) {
+    LuaUIHandle* lh = checkLuaUIHandle(L, 1);
+    if (!lh->manager || !uiHandleIsValid(lh->handle)) {
+        return luaL_error(L, "invalid or detached UIHandle");
+    }
+    Vector2D pos = readLuaVec2D(L, 2, 3);
+
+    switch (lh->kind) {
+        case UI_ELEM_LABEL: {
+            Label* lbl = getLabel(lh->manager, lh->handle);
+            if (!lbl) return luaL_error(L, "expired Label handle");
+            lbl->position = pos;
+            break;
+        }
+        case UI_ELEM_BOX: {
+            UIBox* box = getBox(lh->manager, lh->handle);
+            if (!box) return luaL_error(L, "expired Box handle");
+            box->position = pos;
+            break;
+        }
+        case UI_ELEM_BOXED_LABEL: {
+            UIBoxedLabel* bl = getBoxedLabel(lh->manager, lh->handle);
+            if (!bl) return luaL_error(L, "expired BoxedLabel handle");
+            applyBoxedLabelMove(bl, pos, resolveGPUDevice(L, 0, lh->device));
+            break;
+        }
+        default:
+            return luaL_error(L, "unknown UI element handle kind");
+    }
+    return 0;
+}
+
+static int l_ui_handle_index(lua_State* L) {
+    LuaUIHandle* lh = checkLuaUIHandle(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "valid") == 0) {
+        bool ok = lh->manager && uiHandleIsValid(lh->handle);
+        if (ok) {
+            if (lh->kind == UI_ELEM_LABEL) ok = getLabel(lh->manager, lh->handle) != NULL;
+            else if (lh->kind == UI_ELEM_BOX) ok = getBox(lh->manager, lh->handle) != NULL;
+            else if (lh->kind == UI_ELEM_BOXED_LABEL) ok = getBoxedLabel(lh->manager, lh->handle) != NULL;
+        }
+        lua_pushboolean(L, ok);
+        return 1;
+    }
+
+    lua_getmetatable(L, 1);
+    lua_getfield(L, -1, key);
+    return 1;
+}
+
+/* ---------------- UIManager ---------------- */
+
+LuaUIManager* pushLuaUIManager(lua_State* L, UIManager* manager, SDL_GPUDevice* device) {
+    LuaUIManager* lum = (LuaUIManager*)lua_newuserdatauv(L, sizeof(LuaUIManager), 0);
+    lum->ptr = manager;
+    lum->device = device;
+    luaL_getmetatable(L, MT_UIMANAGER);
+    lua_setmetatable(L, -2);
+    return lum;
+}
+
+UIManager* checkLuaUIManager(lua_State* L, int idx) {
+    LuaUIManager* lum = (LuaUIManager*)luaL_checkudata(L, idx, MT_UIMANAGER);
+    if (!lum->ptr) {
+        luaL_error(L, "UIManager reference is NULL");
+    }
+    return lum->ptr;
+}
+
+static int l_create_uimanager(lua_State* L) {
+    UIManager* mgr = (UIManager*)malloc(sizeof(UIManager));
+    if (!mgr) {
+        return luaL_error(L, "failed to allocate UIManager");
+    }
+    *mgr = createUIManager();
+    SDL_GPUDevice* dev = resolveGPUDevice(L, 1, NULL);
+    pushLuaUIManager(L, mgr, dev);
+    return 1;
+}
+
+static int l_uimanager_create_label(lua_State* L) {
+    LuaUIManager* lum = (LuaUIManager*)luaL_checkudata(L, 1, MT_UIMANAGER);
+    if (!lum->ptr) return luaL_error(L, "UIManager reference is NULL");
+
+    Label lbl = buildLabelFromLua(L, 2);
+    UIHandle h = addLabel(lum->ptr, lbl);
+
+    SDL_GPUDevice* dev = resolveGPUDevice(L, 0, lum->device);
+    Label* stored = getLabel(lum->ptr, h);
+    if (stored && dev) {
+        syncLabelTexture(stored, dev);
+    }
+
+    pushLuaUIHandle(L, h, UI_ELEM_LABEL, lum->ptr, dev);
+    return 1;
+}
+
+static int l_uimanager_create_box(lua_State* L) {
+    LuaUIManager* lum = (LuaUIManager*)luaL_checkudata(L, 1, MT_UIMANAGER);
+    if (!lum->ptr) return luaL_error(L, "UIManager reference is NULL");
+    int x = (int)luaL_optinteger(L, 2, 0);
+    int y = (int)luaL_optinteger(L, 3, 0);
+    int w = (int)luaL_optinteger(L, 4, 100);
+    int h = (int)luaL_optinteger(L, 5, 100);
+    UIHandle handle = addBox(lum->ptr, createUIBox(x, y, w, h));
+    pushLuaUIHandle(L, handle, UI_ELEM_BOX, lum->ptr, lum->device);
+    return 1;
+}
+
+static int l_uimanager_create_boxed_label(lua_State* L) {
+    LuaUIManager* lum = (LuaUIManager*)luaL_checkudata(L, 1, MT_UIMANAGER);
+    if (!lum->ptr) return luaL_error(L, "UIManager reference is NULL");
+    UIBoxedLabel bl = buildBoxedLabelFromLua(L, 2, lum->device);
+    UIHandle handle = addBoxedLabel(lum->ptr, bl);
+    pushLuaUIHandle(L, handle, UI_ELEM_BOXED_LABEL, lum->ptr, lum->device);
+    return 1;
+}
+
+static int l_uimanager_move(lua_State* L) {
+    LuaUIManager* lum = (LuaUIManager*)luaL_checkudata(L, 1, MT_UIMANAGER);
+    if (!lum->ptr) return luaL_error(L, "UIManager reference is NULL");
+    LuaUIHandle* lh = checkLuaUIHandle(L, 2);
+    Vector2D pos = readLuaVec2D(L, 3, 4);
+
+    switch (lh->kind) {
+        case UI_ELEM_LABEL: {
+            Label* lbl = getLabel(lum->ptr, lh->handle);
+            if (!lbl) return luaL_error(L, "expired Label handle");
+            lbl->position = pos;
+            break;
+        }
+        case UI_ELEM_BOX: {
+            UIBox* box = getBox(lum->ptr, lh->handle);
+            if (!box) return luaL_error(L, "expired Box handle");
+            box->position = pos;
+            break;
+        }
+        case UI_ELEM_BOXED_LABEL: {
+            UIBoxedLabel* bl = getBoxedLabel(lum->ptr, lh->handle);
+            if (!bl) return luaL_error(L, "expired BoxedLabel handle");
+            applyBoxedLabelMove(bl, pos, resolveGPUDevice(L, 0, lum->device ? lum->device : lh->device));
+            break;
+        }
+        default:
+            return luaL_error(L, "unknown UI element handle kind");
+    }
+    return 0;
+}
+
+static int l_uimanager_remove(lua_State* L) {
+    LuaUIManager* lum = (LuaUIManager*)luaL_checkudata(L, 1, MT_UIMANAGER);
+    if (!lum->ptr) return luaL_error(L, "UIManager reference is NULL");
+    LuaUIHandle* lh = checkLuaUIHandle(L, 2);
+    SDL_GPUDevice* dev = resolveGPUDevice(L, 3, lum->device ? lum->device : lh->device);
+
+    bool removed = false;
+    if (lh->kind == UI_ELEM_LABEL) removed = removeLabel(lum->ptr, dev, lh->handle);
+    else if (lh->kind == UI_ELEM_BOX) removed = removeBox(lum->ptr, dev, lh->handle);
+    else if (lh->kind == UI_ELEM_BOXED_LABEL) removed = removeBoxedLabel(lum->ptr, dev, lh->handle);
+
+    lh->handle = uiInvalidHandle();
+    lua_pushboolean(L, removed);
+    return 1;
+}
+
+static int l_uimanager_index(lua_State* L) {
+    UIManager* mgr = checkLuaUIManager(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "labelCount") == 0)      { lua_pushinteger(L, mgr->labelSize); return 1; }
+    if (strcmp(key, "boxCount") == 0)        { lua_pushinteger(L, mgr->boxesSize); return 1; }
+    if (strcmp(key, "boxedLabelCount") == 0) { lua_pushinteger(L, mgr->boxedLabelSize); return 1; }
+
+    lua_getmetatable(L, 1);
+    lua_getfield(L, -1, key);
+    return 1;
+}
+
+void registerLuaTypes(lua_State* L) {
+    // Vector metatable
+    luaL_newmetatable(L, MT_VECTOR);
+    lua_pushcfunction(L, l_vec_index);    lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_vec_newindex); lua_setfield(L, -2, "__newindex");
+    lua_pushcfunction(L, l_vec_add);      lua_setfield(L, -2, "__add");
+    lua_pushcfunction(L, l_vec_sub);      lua_setfield(L, -2, "__sub");
+    lua_pushcfunction(L, l_vec_mul);      lua_setfield(L, -2, "__mul");
+    lua_pushcfunction(L, l_vec_tostring); lua_setfield(L, -2, "__tostring");
+    lua_pop(L, 1);
+
+    // Global Vector constructor
+    lua_pushcfunction(L, l_vec_new);
+    lua_setglobal(L, "Vector");
+
+    // Global engine functions
+    lua_pushcfunction(L, l_load_mesh);
+    lua_setglobal(L, "LoadMesh");
+
+    // Body metatable
+    luaL_newmetatable(L, MT_BODY);
+    lua_pushcfunction(L, l_body_index);    lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_body_newindex); lua_setfield(L, -2, "__newindex");
+    lua_pop(L, 1);
+
+    // World metatable
+    luaL_newmetatable(L, MT_WORLD);
+    lua_pushcfunction(L, l_world_index);        lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_world_newindex);     lua_setfield(L, -2, "__newindex");
+    lua_pushcfunction(L, l_world_get_mesh_pos); lua_setfield(L, -2, "getMeshPosition");
+    lua_pushcfunction(L, l_world_set_mesh_pos); lua_setfield(L, -2, "setMeshPosition");
+    lua_pushcfunction(L, l_world_get_mesh_rot); lua_setfield(L, -2, "getMeshRotation");
+    lua_pushcfunction(L, l_world_set_mesh_rot); lua_setfield(L, -2, "setMeshRotation");
+    lua_pushcfunction(L, l_world_get_mesh_collision); lua_setfield(L, -2, "getMeshCollision");
+    lua_pushcfunction(L, l_world_set_mesh_collision); lua_setfield(L, -2, "setMeshCollision");
+    lua_pushcfunction(L, l_world_set_mesh_texture); lua_setfield(L, -2, "setMeshTexture");
+    lua_pushcfunction(L, l_world_rescale_mesh); lua_setfield(L, -2, "rescaleMesh");
+    lua_pop(L, 1);
+
+    // Camera metatable
+    luaL_newmetatable(L, MT_CAMERA);
+    lua_pushcfunction(L, l_camera_index);    lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_camera_newindex); lua_setfield(L, -2, "__newindex");
+    lua_pop(L, 1);
+
+    luaL_newmetatable(L, MT_ASSET_MANAGER);
+    lua_pop(L, 1);
+    // Global UI constructors
+    lua_pushcfunction(L, l_create_text_label);  lua_setglobal(L, "CreateLabel");
+    lua_pushcfunction(L, l_create_text_label);  lua_setglobal(L, "TextLabel");
+    lua_pushcfunction(L, l_create_box);         lua_setglobal(L, "CreateBox");
+    lua_pushcfunction(L, l_create_box);         lua_setglobal(L, "Box");
+    lua_pushcfunction(L, l_create_boxed_label); lua_setglobal(L, "CreateBoxedLabel");
+    lua_pushcfunction(L, l_create_boxed_label); lua_setglobal(L, "BoxedLabel");
+    lua_pushcfunction(L, l_create_uimanager);   lua_setglobal(L, "CreateUIManager");
+    lua_pushcfunction(L, l_create_uimanager);   lua_setglobal(L, "UIManager");
+
+    // TextLabel metatable
+    luaL_newmetatable(L, MT_TEXTLABEL);
+    lua_pushcfunction(L, l_label_index);    lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_label_newindex); lua_setfield(L, -2, "__newindex");
+    lua_pushcfunction(L, l_label_move);     lua_setfield(L, -2, "move");
+    lua_pop(L, 1);
+
+    // Box metatable
+    luaL_newmetatable(L, MT_BOX);
+    lua_pushcfunction(L, l_box_index);    lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_box_newindex); lua_setfield(L, -2, "__newindex");
+    lua_pushcfunction(L, l_box_move);     lua_setfield(L, -2, "move");
+    lua_pop(L, 1);
+
+    // BoxedLabel metatable
+    luaL_newmetatable(L, MT_BOXEDLABEL);
+    lua_pushcfunction(L, l_boxed_label_index);    lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_boxed_label_newindex); lua_setfield(L, -2, "__newindex");
+    lua_pushcfunction(L, l_boxed_label_move);     lua_setfield(L, -2, "move");
+    lua_pop(L, 1);
+
+    // UIHandle metatable
+    luaL_newmetatable(L, MT_UIHANDLE);
+    lua_pushcfunction(L, l_ui_handle_index); lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_ui_handle_move);  lua_setfield(L, -2, "move");
+    lua_pop(L, 1);
+
+    // UIManager metatable
+    luaL_newmetatable(L, MT_UIMANAGER);
+    lua_pushcfunction(L, l_uimanager_index);            lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_uimanager_create_label);     lua_setfield(L, -2, "createLabel");
+    lua_pushcfunction(L, l_uimanager_create_box);       lua_setfield(L, -2, "createBox");
+    lua_pushcfunction(L, l_uimanager_create_boxed_label); lua_setfield(L, -2, "createBoxedLabel");
+    lua_pushcfunction(L, l_uimanager_move);             lua_setfield(L, -2, "move");
+    lua_pushcfunction(L, l_uimanager_remove);           lua_setfield(L, -2, "remove");
+    lua_pop(L, 1);
 }

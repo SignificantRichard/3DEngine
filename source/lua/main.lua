@@ -2,6 +2,8 @@ require("./source/lua/rchlib")
 
 function OnCreate()
     LoadLevel("./source/res/level/level1.lvl", assetManager)
+    -- Basic label at (0, 0) using defaultFont
+    local title = uiManager:createLabel("Text", 0, 0)
 end
 
 function Preframe(dt)

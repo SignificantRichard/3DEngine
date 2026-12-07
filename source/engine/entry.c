@@ -7,8 +7,6 @@
 #include "vector.h"
 #include "controller.h"
 #include "instances.h"
-#include "settings.h"
-#include "world.h"
 #include "lua_bindings.h"
 
 #include <lua.h>

@@ -1,6 +1,4 @@
-#include <stdio.h>
 #include <SDL3/SDL.h>
-#include "vector.h"
 #include "instances.h"
 #include "world.h"
 

@@ -2,10 +2,7 @@
 #define SOUND_H
 
 #include <SDL3/SDL.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <stdint.h>
-#include <string.h>
 
 typedef struct {
     char* filePath;

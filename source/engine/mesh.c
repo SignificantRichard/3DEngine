@@ -8,7 +8,6 @@
 #include "vector.h"
 #include "mesh.h"
 #include "files.h"
-#include "mesh_extended.h"
 
 #define RESIZE_MULT 0.0001f
 #define NORMAL_INV_SCALE (1.0f / 32767.0f)

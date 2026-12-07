@@ -193,12 +193,12 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
 
     // add ui elements (test)
     TTF_Font* defaultFont = createFirstAvailableFont(128);
+    lua_pushlightuserdata(L, defaultFont);
+    lua_setglobal(L, "defaultFont");
 
     UIManager uiManager = createUIManager();
-    {
-        UIBoxedLabel b_label = createUIBoxedLabel(gpuRenderer->device, defaultFont, "TEST", 0, 0, 6, 10);
-        addBoxedLabel(&uiManager, b_label);
-    }
+    pushLuaUIManager(L, &uiManager, gpuRenderer->device);
+    lua_setglobal(L, "uiManager");
 
     onLoad(L);
     uploadWorldMeshesToGPU(world, gpuRenderer->device);

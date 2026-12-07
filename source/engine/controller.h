@@ -1,6 +1,7 @@
 #ifndef CONTROLLER_H
 #define CONTROLLER_H
 
+#include <SDL3/SDL_gamepad.h>
 #include <stdint.h>
 #include "vector.h"
 
