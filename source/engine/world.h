@@ -11,8 +11,7 @@
 
 typedef struct {
     Mesh* meshes;
-    int worldSize;
-    uint32_t* drawOrder;
+    int worldSize; // TODO realloc in bulk
     Body* character;
 } World;
 

@@ -28,10 +28,14 @@ bool initUiRenderer(UiRenderer* ui, Renderer* gpuRenderer,
 
 void setUiViewportSize(UiRenderer* ui, float screenWidth, float screenHeight);
 
-void renderLabelGPU(UiRenderer* ui, Renderer* gpuRenderer,
+void renderLabel(UiRenderer* ui, Renderer* gpuRenderer,
                     SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
                     Label* label);
 
 void destroyUiRenderer(UiRenderer* ui, Renderer* gpuRenderer);
+
+void renderUIBox(UiRenderer* ui, Renderer* gpuRenderer,
+                 SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
+                 UIBox* box);
 
 #endif

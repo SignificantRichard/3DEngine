@@ -1,6 +1,4 @@
-#include <stdlib.h>
 #include <math.h>
-#include <stdio.h>
 #include <stdint.h>
 #include "vector.h"
 

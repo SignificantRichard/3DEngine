@@ -15,7 +15,7 @@ typedef struct {
     SDL_GPUDevice* device;
     int textureCount;
     Mesh* meshes; // if there is a mesh of the same type, clone the mesh to save file io time
-    int meshCount;
+    int meshCount; // TODO realloc in bulk to save some time
 } AssetManager;
 
 AssetManager createAssetManager(SDL_GPUDevice* device);

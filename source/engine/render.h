@@ -3,7 +3,6 @@
 
 #include <stdbool.h>
 #include <SDL3/SDL.h>
-#include "vector.h"
 #include "instances.h"
 #include "mesh.h"
 #include "asset_manager.h"

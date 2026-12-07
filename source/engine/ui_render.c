@@ -1,12 +1,14 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <stddef.h>
 #include <string.h>
 #include "ui_render.h"
+#include "ui.h"
 
 static SDL_GPUShader* loadUiShader(SDL_GPUDevice* device, const char* path,
                                    SDL_GPUShaderStage stage,
-                                   Uint32 uniformBuffers, Uint32 samplers) {
+                                   uint32_t uniformBuffers, uint32_t samplers) {
     size_t size = 0;
     void* code = SDL_LoadFile(path, &size);
     if (!code || size == 0) {
@@ -16,7 +18,7 @@ static SDL_GPUShader* loadUiShader(SDL_GPUDevice* device, const char* path,
     }
 
     SDL_GPUShaderCreateInfo info = {0};
-    info.code = (const Uint8*)code;
+    info.code = (const uint8_t*)code;
     info.code_size = size;
     info.entrypoint = "main";
     info.format = SDL_GPU_SHADERFORMAT_SPIRV;
@@ -121,7 +123,7 @@ bool initUiRenderer(UiRenderer* ui, Renderer* gpuRenderer,
 
     SDL_GPUBufferCreateInfo vbufInfo = {0};
     vbufInfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
-    vbufInfo.size = (Uint32)(sizeof(UiVertex) * 6);
+    vbufInfo.size = (uint32_t)(sizeof(UiVertex) * 6);
 
     ui->quadBuffer = SDL_CreateGPUBuffer(device, &vbufInfo);
     if (!ui->quadBuffer) {
@@ -132,7 +134,7 @@ bool initUiRenderer(UiRenderer* ui, Renderer* gpuRenderer,
 
     SDL_GPUTransferBufferCreateInfo xferInfo = {0};
     xferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    xferInfo.size = (Uint32)(sizeof(UiVertex) * 6);
+    xferInfo.size = (uint32_t)(sizeof(UiVertex) * 6);
 
     ui->transferBuffer = SDL_CreateGPUTransferBuffer(device, &xferInfo);
     if (!ui->transferBuffer) {
@@ -150,7 +152,7 @@ void setUiViewportSize(UiRenderer* ui, float screenWidth, float screenHeight) {
     if (screenHeight > 0.0f) ui->screenHeight = screenHeight;
 }
 
-void renderLabelGPU(UiRenderer* ui, Renderer* gpuRenderer,
+void renderLabel(UiRenderer* ui, Renderer* gpuRenderer,
                     SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
                     Label* label) {
     if (!ui || !ui->pipeline || !ui->sampler || !ui->quadBuffer || !ui->transferBuffer ||
@@ -186,7 +188,7 @@ void renderLabelGPU(UiRenderer* ui, Renderer* gpuRenderer,
     SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
     if (copyPass) {
         SDL_GPUTransferBufferLocation src = { .transfer_buffer = ui->transferBuffer, .offset = 0 };
-        SDL_GPUBufferRegion dst = { .buffer = ui->quadBuffer, .offset = 0, .size = (Uint32)sizeof(quad) };
+        SDL_GPUBufferRegion dst = { .buffer = ui->quadBuffer, .offset = 0, .size = (uint32_t)sizeof(quad) };
         SDL_UploadToGPUBuffer(copyPass, &src, &dst, false);
         SDL_EndGPUCopyPass(copyPass);
     }
@@ -240,5 +242,145 @@ void destroyUiRenderer(UiRenderer* ui, Renderer* gpuRenderer) {
     if (ui->pipeline) {
         SDL_ReleaseGPUGraphicsPipeline(device, ui->pipeline);
         ui->pipeline = NULL;
+    }
+}
+
+static SDL_Surface* createBoxSurface(const UIBox* box) {
+    int w = box->size.x;
+    int h = box->size.y;
+    if (w <= 0 || h <= 0) return NULL;
+
+    SDL_Surface* surf = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32);
+    if (!surf) {
+        SDL_Log("Failed to create UIBox surface: %s", SDL_GetError());
+        return NULL;
+    }
+
+    SDL_ClearSurface(surf, 0.0f, 0.0f, 0.0f, 0.0f);
+
+    int maxRadius = (w < h ? w : h) / 2;
+    int r = (int)box->borderRadius;
+    if (r > maxRadius) r = maxRadius;
+
+    uint8_t* pixels = (uint8_t*)surf->pixels;
+    uint32_t pitch = (uint32_t)surf->pitch;
+
+    // Map SDL_Color to RGBA32 byte order
+    const SDL_PixelFormatDetails* fmt = SDL_GetPixelFormatDetails(surf->format);
+    uint32_t fillColor = SDL_MapRGBA(fmt, NULL, box->color.r, box->color.g, box->color.b, box->color.a);
+
+    for (int py = 0; py < h; ++py) {
+        for (int px = 0; px < w; ++px) {
+            bool inside = true;
+
+            if (r > 0) {
+                float cx = 0.0f, cy = 0.0f;
+                bool inCorner = false;
+
+                if (px < r && py < r) {
+                    cx = (float)(r - 1); cy = (float)(r - 1); inCorner = true;
+                } else if (px >= w - r && py < r) {
+                    cx = (float)(w - r); cy = (float)(r - 1); inCorner = true;
+                } else if (px < r && py >= h - r) {
+                    cx = (float)(r - 1); cy = (float)(h - r); inCorner = true;
+                } else if (px >= w - r && py >= h - r) {
+                    cx = (float)(w - r); cy = (float)(h - r); inCorner = true;
+                }
+
+                if (inCorner) {
+                    float dx = (float)px - cx;
+                    float dy = (float)py - cy;
+                    if ((dx * dx + dy * dy) > (float)(r * r)) {
+                        inside = false;
+                    }
+                }
+            }
+
+            if (inside) {
+                uint32_t* dst = (uint32_t*)(pixels + (uint32_t)py * pitch + (uint32_t)px * 4u);
+                *dst = fillColor;
+            }
+        }
+    }
+
+    return surf;
+}
+
+void renderUIBox(UiRenderer* ui, Renderer* gpuRenderer,
+                 SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
+                 UIBox* box) {
+    if (!ui || !ui->pipeline || !ui->sampler || !ui->quadBuffer || !ui->transferBuffer ||
+        !gpuRenderer || !gpuRenderer->device || !cmd || !swapchain ||
+        !box || box->size.x <= 0 || box->size.y <= 0) {
+        return;
+        }
+
+        SDL_GPUDevice* device = gpuRenderer->device;
+
+    if (!box->gpuTexture) {
+        SDL_Surface* surf = createBoxSurface(box);
+        if (!surf) return;
+
+        int texW = 0, texH = 0;
+        box->gpuTexture = uploadSurfaceToGPUTexture(device, surf, &texW, &texH);
+        SDL_DestroySurface(surf);
+        if (!box->gpuTexture) return;
+    }
+
+    float x0 = (float)box->position.x + box->offset.x;
+    float y0 = (float)box->position.y + box->offset.y;
+    float x1 = x0 + (float)box->size.x;
+    float y1 = y0 + (float)box->size.y;
+
+    UiVertex quad[6] = {
+        { x0, y0, 0.0f, 0.0f },
+        { x1, y0, 1.0f, 0.0f },
+        { x1, y1, 1.0f, 1.0f },
+
+        { x0, y0, 0.0f, 0.0f },
+        { x1, y1, 1.0f, 1.0f },
+        { x0, y1, 0.0f, 1.0f },
+    };
+
+    void* mapped = SDL_MapGPUTransferBuffer(device, ui->transferBuffer, true);
+    if (!mapped) {
+        return;
+    }
+    memcpy(mapped, quad, sizeof(quad));
+    SDL_UnmapGPUTransferBuffer(device, ui->transferBuffer);
+
+    SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(cmd);
+    if (copyPass) {
+        SDL_GPUTransferBufferLocation src = { .transfer_buffer = ui->transferBuffer, .offset = 0 };
+        SDL_GPUBufferRegion dst = { .buffer = ui->quadBuffer, .offset = 0, .size = (uint32_t)sizeof(quad) };
+        SDL_UploadToGPUBuffer(copyPass, &src, &dst, false);
+        SDL_EndGPUCopyPass(copyPass);
+    }
+
+    SDL_GPUColorTargetInfo colorTarget = {0};
+    colorTarget.texture = swapchain;
+    colorTarget.load_op = SDL_GPU_LOADOP_LOAD;
+    colorTarget.store_op = SDL_GPU_STOREOP_STORE;
+
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &colorTarget, 1, NULL);
+    if (pass) {
+        struct {
+            float screenWidth;
+            float screenHeight;
+            float pad0;
+            float pad1;
+        } uniforms = { ui->screenWidth, ui->screenHeight, 0.0f, 0.0f };
+
+        SDL_BindGPUGraphicsPipeline(pass, ui->pipeline);
+        SDL_PushGPUVertexUniformData(cmd, 0, &uniforms, sizeof(uniforms));
+
+        SDL_GPUBufferBinding vtxBind = { .buffer = ui->quadBuffer, .offset = 0 };
+        SDL_BindGPUVertexBuffers(pass, 0, &vtxBind, 1);
+
+        SDL_GPUTextureSamplerBinding texBind = { .texture = box->gpuTexture, .sampler = ui->sampler };
+        SDL_BindGPUFragmentSamplers(pass, 0, &texBind, 1);
+
+        SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
+        SDL_EndGPURenderPass(pass);
     }
 }

@@ -1,9 +1,369 @@
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include "ui.h"
+
+#define UI_SECTOR_SIZE 32u
+
+UIManager createUIManager(void) {
+    UIManager manager = {0};
+    return manager;
+}
+
+static bool growPool(void** densePtr, UISlot** slotsPtr, uint16_t** slotToDensePtr,
+                     size_t elemSize, uint16_t* capacity, uint16_t currentSize) {
+    if (!densePtr || !slotsPtr || !slotToDensePtr || !capacity) {
+        return false;
+    }
+
+    uint32_t nextCap32 = ((uint32_t)currentSize + UI_SECTOR_SIZE) / UI_SECTOR_SIZE * UI_SECTOR_SIZE;
+    if (nextCap32 <= *capacity) {
+        nextCap32 = (uint32_t)*capacity + UI_SECTOR_SIZE;
+    }
+    if (nextCap32 >= UINT16_MAX) {
+        nextCap32 = UINT16_MAX - 1u;
+    }
+    if (nextCap32 <= *capacity) {
+        return false;
+    }
+
+    uint16_t newCap = (uint16_t)nextCap32;
+
+    void* newDense = realloc(*densePtr, elemSize * (size_t)newCap);
+    if (!newDense) return false;
+    *densePtr = newDense;
+
+    UISlot* newSlots = (UISlot*)realloc(*slotsPtr, sizeof(UISlot) * (size_t)newCap);
+    if (!newSlots) return false;
+    *slotsPtr = newSlots;
+
+    uint16_t* newSlotToDense = (uint16_t*)realloc(*slotToDensePtr, sizeof(uint16_t) * (size_t)newCap);
+    if (!newSlotToDense) return false;
+    *slotToDensePtr = newSlotToDense;
+
+    for (uint16_t i = *capacity; i < newCap; ++i) {
+        (*slotsPtr)[i].denseIndex = UI_INVALID_INDEX;
+        (*slotsPtr)[i].generation = 1;
+        (*slotsPtr)[i].alive = false;
+        (*slotToDensePtr)[i] = UI_INVALID_INDEX;
+    }
+
+    *capacity = newCap;
+    return true;
+    }
+
+    static uint16_t allocateSlot(UISlot* slots, uint16_t capacity, uint16_t denseIndex) {
+        for (uint16_t i = 0; i < capacity; ++i) {
+            if (!slots[i].alive) {
+                slots[i].alive = true;
+                slots[i].denseIndex = denseIndex;
+                if (slots[i].generation == 0) {
+                    slots[i].generation = 1;
+                }
+                return i;
+            }
+        }
+        return UI_INVALID_INDEX;
+    }
+
+    static void* resolveHandle(void* denseBase, size_t elemSize, uint16_t denseCount,
+                            const UISlot* slots, uint16_t capacity, UIHandle handle) {
+        if (!denseBase || !slots || !uiHandleIsValid(handle) || handle.index >= capacity) {
+            return NULL;
+        }
+        const UISlot* slot = &slots[handle.index];
+        if (!slot->alive || slot->generation != handle.generation || slot->denseIndex >= denseCount) {
+            return NULL;
+        }
+        return (uint8_t*)denseBase + ((size_t)slot->denseIndex * elemSize);
+}
+
+static bool removeSwapDense(void* denseBase, size_t elemSize, uint16_t* denseCount,
+                            UISlot* slots, uint16_t* slotToDense, uint16_t capacity,
+                            UIHandle handle, void* outRemovedElem) {
+    if (!denseBase || !denseCount || !slots || !slotToDense ||
+        !uiHandleIsValid(handle) || handle.index >= capacity) {
+        return false;
+        }
+
+        UISlot* slot = &slots[handle.index];
+    if (!slot->alive || slot->generation != handle.generation || slot->denseIndex >= *denseCount) {
+        return false;
+    }
+
+    uint16_t removedDense = slot->denseIndex;
+    uint16_t lastDense = (uint16_t)(*denseCount - 1u);
+
+    if (outRemovedElem) {
+        memcpy(outRemovedElem, (uint8_t*)denseBase + ((size_t)removedDense * elemSize), elemSize);
+    }
+
+    if (removedDense != lastDense) {
+        uint8_t* dst = (uint8_t*)denseBase + ((size_t)removedDense * elemSize);
+        uint8_t* src = (uint8_t*)denseBase + ((size_t)lastDense * elemSize);
+        memcpy(dst, src, elemSize);
+
+        uint16_t movedSlotIdx = slotToDense[lastDense];
+        if (movedSlotIdx < capacity) {
+            slots[movedSlotIdx].denseIndex = removedDense;
+            slotToDense[removedDense] = movedSlotIdx;
+        }
+    }
+
+    slotToDense[lastDense] = UI_INVALID_INDEX;
+    slot->alive = false;
+    slot->denseIndex = UI_INVALID_INDEX;
+    slot->generation++;
+    if (slot->generation == 0) {
+        slot->generation = 1;
+    }
+
+    (*denseCount)--;
+    return true;
+}
+
+// Labels
+UIHandle addLabel(UIManager* manager, Label label) {
+    if (!manager) return uiInvalidHandle();
+
+    if (manager->labelSize >= manager->labelCapacity) {
+        if (!growPool((void**)&manager->labels, &manager->labelSlots, &manager->labelSlotToDense,
+            sizeof(Label), &manager->labelCapacity, manager->labelSize)) {
+            puts("Failed to resize labels");
+        return uiInvalidHandle();
+            }
+    }
+
+    uint16_t denseIdx = manager->labelSize;
+    uint16_t slotIdx = allocateSlot(manager->labelSlots, manager->labelCapacity, denseIdx);
+    if (slotIdx == UI_INVALID_INDEX) {
+        return uiInvalidHandle();
+    }
+
+    manager->labels[denseIdx] = label;
+    manager->labelSlotToDense[denseIdx] = slotIdx;
+    manager->labelSize++;
+
+    return (UIHandle){
+        .index = slotIdx,
+        .generation = manager->labelSlots[slotIdx].generation
+    };
+}
+
+Label* getLabel(UIManager* manager, UIHandle handle) {
+    if (!manager) return NULL;
+    return (Label*)resolveHandle(manager->labels, sizeof(Label), manager->labelSize,
+                                    manager->labelSlots, manager->labelCapacity, handle);
+}
+
+bool removeLabel(UIManager* manager, SDL_GPUDevice* device, UIHandle handle) {
+    if (!manager) return false;
+    Label removed = {0};
+    if (!removeSwapDense(manager->labels, sizeof(Label), &manager->labelSize,
+        manager->labelSlots, manager->labelSlotToDense,
+        manager->labelCapacity, handle, &removed)) {
+        return false;
+        }
+        destroyLabel(&removed, device);
+    return true;
+}
+
+// Boxes
+UIHandle addBox(UIManager* manager, UIBox box) {
+    if (!manager) return uiInvalidHandle();
+
+    if (manager->boxesSize >= manager->boxesCapacity) {
+        if (!growPool((void**)&manager->boxes, &manager->boxSlots, &manager->boxSlotToDense,
+            sizeof(UIBox), &manager->boxesCapacity, manager->boxesSize)) {
+            puts("Failed to resize boxes");
+        return uiInvalidHandle();
+            }
+    }
+
+    uint16_t denseIdx = manager->boxesSize;
+    uint16_t slotIdx = allocateSlot(manager->boxSlots, manager->boxesCapacity, denseIdx);
+    if (slotIdx == UI_INVALID_INDEX) {
+        return uiInvalidHandle();
+    }
+
+    manager->boxes[denseIdx] = box;
+    manager->boxSlotToDense[denseIdx] = slotIdx;
+    manager->boxesSize++;
+
+    return (UIHandle){
+        .index = slotIdx,
+        .generation = manager->boxSlots[slotIdx].generation
+    };
+}
+
+UIBox* getBox(UIManager* manager, UIHandle handle) {
+    if (!manager) return NULL;
+    return (UIBox*)resolveHandle(manager->boxes, sizeof(UIBox), manager->boxesSize,
+                                    manager->boxSlots, manager->boxesCapacity, handle);
+}
+
+bool removeBox(UIManager* manager, SDL_GPUDevice* device, UIHandle handle) {
+    if (!manager) return false;
+    UIBox removed = {0};
+    if (!removeSwapDense(manager->boxes, sizeof(UIBox), &manager->boxesSize,
+        manager->boxSlots, manager->boxSlotToDense,
+        manager->boxesCapacity, handle, &removed)) {
+        return false;
+        }
+        destroyUIBox(&removed, device);
+    return true;
+}
+
+// Boxed Labels
+UIHandle addBoxedLabel(UIManager* manager, UIBoxedLabel boxedLabel) {
+    if (!manager) return uiInvalidHandle();
+
+    if (manager->boxedLabelSize >= manager->boxedLabelCapacity) {
+        if (!growPool((void**)&manager->boxedLabels, &manager->boxedLabelSlots,
+            &manager->boxedLabelSlotToDense, sizeof(UIBoxedLabel),
+                        &manager->boxedLabelCapacity, manager->boxedLabelSize)) {
+            puts("Failed to resize boxed labels");
+        return uiInvalidHandle();
+                        }
+    }
+
+    uint16_t denseIdx = manager->boxedLabelSize;
+    uint16_t slotIdx = allocateSlot(manager->boxedLabelSlots, manager->boxedLabelCapacity, denseIdx);
+    if (slotIdx == UI_INVALID_INDEX) {
+        return uiInvalidHandle();
+    }
+
+    manager->boxedLabels[denseIdx] = boxedLabel;
+    manager->boxedLabelSlotToDense[denseIdx] = slotIdx;
+    manager->boxedLabelSize++;
+
+    return (UIHandle){
+        .index = slotIdx,
+        .generation = manager->boxedLabelSlots[slotIdx].generation
+    };
+}
+
+UIBoxedLabel* getBoxedLabel(UIManager* manager, UIHandle handle) {
+    if (!manager) return NULL;
+    return (UIBoxedLabel*)resolveHandle(manager->boxedLabels, sizeof(UIBoxedLabel),
+                                        manager->boxedLabelSize, manager->boxedLabelSlots,
+                                        manager->boxedLabelCapacity, handle);
+}
+
+bool removeBoxedLabel(UIManager* manager, SDL_GPUDevice* device, UIHandle handle) {
+    if (!manager) return false;
+    UIBoxedLabel removed = {0};
+    if (!removeSwapDense(manager->boxedLabels, sizeof(UIBoxedLabel), &manager->boxedLabelSize,
+        manager->boxedLabelSlots, manager->boxedLabelSlotToDense,
+        manager->boxedLabelCapacity, handle, &removed)) {
+        return false;
+        }
+        destroyLabel(&removed.label, device);
+    destroyUIBox(&removed.panel, device);
+    return true;
+}
+
+void destroyUIManager(UIManager* manager, SDL_GPUDevice* device) {
+    if (!manager) return;
+
+    for (uint16_t i = 0; i < manager->labelSize; ++i) {
+        destroyLabel(&manager->labels[i], device);
+    }
+    free(manager->labels);
+    free(manager->labelSlots);
+    free(manager->labelSlotToDense);
+    manager->labels = NULL;
+    manager->labelSlots = NULL;
+    manager->labelSlotToDense = NULL;
+    manager->labelSize = 0;
+    manager->labelCapacity = 0;
+
+    for (uint16_t i = 0; i < manager->boxesSize; ++i) {
+        destroyUIBox(&manager->boxes[i], device);
+    }
+    free(manager->boxes);
+    free(manager->boxSlots);
+    free(manager->boxSlotToDense);
+    manager->boxes = NULL;
+    manager->boxSlots = NULL;
+    manager->boxSlotToDense = NULL;
+    manager->boxesSize = 0;
+    manager->boxesCapacity = 0;
+
+    for (uint16_t i = 0; i < manager->boxedLabelSize; ++i) {
+        destroyLabel(&manager->boxedLabels[i].label, device);
+        destroyUIBox(&manager->boxedLabels[i].panel, device);
+    }
+    free(manager->boxedLabels);
+    free(manager->boxedLabelSlots);
+    free(manager->boxedLabelSlotToDense);
+    manager->boxedLabels = NULL;
+    manager->boxedLabelSlots = NULL;
+    manager->boxedLabelSlotToDense = NULL;
+    manager->boxedLabelSize = 0;
+    manager->boxedLabelCapacity = 0;
+}
+
+// Text box with background
+UIBoxedLabel createUIBoxedLabel(SDL_GPUDevice* device, TTF_Font* font, const char* text,
+                                int x, int y, uint16_t padding, uint8_t borderRadius) {
+    UIBoxedLabel boxLabel = {
+        .label = createLabel(font, text, x, y)
+    };
+
+    UIBox panel = createUIBox(0, 0, 100, 100);
+    panel.borderRadius = borderRadius;
+    panel.padding = padding;
+    boxLabel.panel = panel;
+
+    // update panel size
+    updateUIBoxedLabel(device, &boxLabel);
+
+    return boxLabel;
+}
+
+void updateUIBoxedLabel(SDL_GPUDevice* device, UIBoxedLabel* boxLabel) {
+    if (syncLabelTexture(&boxLabel->label, device)) {
+        // calculate the offset of the label
+        Vector2D lblOffset = (Vector2D){
+            boxLabel->panel.padding + boxLabel->position.x,
+            boxLabel->panel.padding + boxLabel->position.y
+        };
+
+        Vector2D panelSize = (Vector2D){
+            boxLabel->panel.padding * 2 + boxLabel->label.size.x,
+            boxLabel->panel.padding * 2 + boxLabel->label.size.y
+        };
+
+        boxLabel->panel.size = panelSize;
+        boxLabel->panel.position = boxLabel->position;
+        boxLabel->label.position = lblOffset;
+    }
+}
+
+// Create a box
+UIBox createUIBox(int x, int y, int w, int h) {
+    UIBox box = {
+        .position     = (Vector2D){ .x = x, .y = y },
+        .size         = (Vector2D){ .x = w, .y = h },
+        .offset       = (Vector2F){ .x = 0.f, .y = 0.f },
+        .color        = (SDL_Color){ 100, 100, 100, 255 },
+        .borderRadius = 0,
+        .gpuTexture   = NULL
+    };
+    return box;
+}
+
+void destroyUIBox(UIBox* box, SDL_GPUDevice* device) {
+    if (!box) return;
+    if (device && box->gpuTexture) {
+        SDL_ReleaseGPUTexture(device, box->gpuTexture);
+        box->gpuTexture = NULL;
+    }
+}
 
 static char* dupString(const char* src) {
     if (!src) return NULL;
@@ -15,7 +375,7 @@ static char* dupString(const char* src) {
     return copy;
 }
 
-static SDL_GPUTexture* uploadSurfaceToGPUTexture(SDL_GPUDevice* device, SDL_Surface* surface, int* outW, int* outH) {
+SDL_GPUTexture* uploadSurfaceToGPUTexture(SDL_GPUDevice* device, SDL_Surface* surface, int* outW, int* outH) {
     if (!device || !surface || surface->w <= 0 || surface->h <= 0) {
         return NULL;
     }
@@ -212,25 +572,25 @@ void destroyLabel(Label* label, SDL_GPUDevice* device) {
 }
 
 TTF_Font* createFirstAvailableFont(float fontSize) {
-#if defined(_WIN32)
+    #if defined(_WIN32)
     const char* candidates[] = {
         "C:\\Windows\\Fonts\\segoeui.ttf",
         "C:\\Windows\\Fonts\\arial.ttf",
         "C:\\Windows\\Fonts\\tahoma.ttf"
     };
-#elif defined(__APPLE__)
+    #elif defined(__APPLE__)
     const char* candidates[] = {
         "/System/Library/Fonts/Supplemental/Arial.ttf",
         "/System/Library/Fonts/Helvetica.ttc",
         "/Library/Fonts/Arial.ttf"
     };
-#else
+    #else
     const char* candidates[] = {
         "/usr/share/fonts/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/liberation2/LiberationSans-Regular.ttf",
         "/usr/share/fonts/noto/NotoSans-Regular.ttf"
     };
-#endif
+    #endif
 
     size_t count = sizeof(candidates) / sizeof(candidates[0]);
     for (size_t i = 0; i < count; ++i) {

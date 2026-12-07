@@ -15,7 +15,6 @@
 #include <math.h>
 #include <stdio.h>
 #include <float.h>
-#include "image.h"
 #include "asset_manager.h"
 #include "mesh.h"
 #include "mesh_extended.h"
@@ -25,7 +24,7 @@
 #include "ray.h"
 #include "ui.h"
 #include "ui_render.h"
-#include "sound.h"
+// #include "sound.h"
 #include "controller.h"
 #include "entry.h"
 #include "lua_bindings.h"
@@ -194,11 +193,11 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
 
     // add ui elements (test)
     TTF_Font* defaultFont = createFirstAvailableFont(128);
-    Label label = createLabel(defaultFont, "TEST", 0, 0);
-    bool synced = syncLabelTexture(&label, gpuRenderer->device);
 
-    if (synced) {
-        puts("Synced and created");
+    UIManager uiManager = createUIManager();
+    {
+        UIBoxedLabel b_label = createUIBoxedLabel(gpuRenderer->device, defaultFont, "TEST", 0, 0, 6, 10);
+        addBoxedLabel(&uiManager, b_label);
     }
 
     onLoad(L);
@@ -278,7 +277,10 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
             wishDir.x = cosf(camera.rotation.y) * player.movementDirection.x + sinf(camera.rotation.y) * player.movementDirection.z;
             wishDir.z = -sinf(camera.rotation.y) * player.movementDirection.x + cosf(camera.rotation.y) * player.movementDirection.z;
 
-            Vector moveXZ = createVector(wishDir.x, 0.0f, wishDir.z);
+            player.velocity.x = wishDir.x;
+            player.velocity.z = wishDir.z;
+
+            Vector moveXZ = createVector(player.velocity.x, 0.0f, player.velocity.z);
             linearMult(&moveXZ, player.speed);
             float totalDist = vectorMag(moveXZ, blankVector());
 
@@ -304,14 +306,22 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
         // call lua
         onFrame(L, world, deltaTimeMs);
 
-
         SDL_GPUCommandBuffer* cmd = NULL;
         SDL_GPUTexture* swapchain = NULL;
         Uint32 fbW = 0, fbH = 0;
 
         if (beginWorldRender(gpuRenderer, world, camera, assetManager, &cmd, &swapchain, &fbW, &fbH)) {
             setUiViewportSize(uiRenderer, (float)fbW, (float)fbH);
-            renderLabelGPU(uiRenderer, gpuRenderer, cmd, swapchain, &label);
+            for (int i = 0; i < uiManager.boxesSize; i++) {
+                renderUIBox(uiRenderer, gpuRenderer, cmd, swapchain, &uiManager.boxes[i]);
+            }
+            for (int i = 0; i < uiManager.labelSize; i++) {
+                renderLabel(uiRenderer, gpuRenderer, cmd, swapchain, &uiManager.labels[i]);
+            }
+            for (int i = 0; i < uiManager.boxedLabelSize; i++) {
+                renderUIBox(uiRenderer, gpuRenderer, cmd, swapchain, &uiManager.boxedLabels[i].panel);
+                renderLabel(uiRenderer, gpuRenderer, cmd, swapchain, &uiManager.boxedLabels[i].label);
+            }
             SDL_SubmitGPUCommandBuffer(cmd);
         }
 
@@ -338,7 +348,6 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
     }
 
     destroyUiRenderer(uiRenderer, gpuRenderer);
-    destroyLabel(&label, gpuRenderer ? gpuRenderer->device : NULL);
     destroyFont(defaultFont);
 }
 

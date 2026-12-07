@@ -1,6 +1,5 @@
 #include <float.h>
 #include <math.h>
-#include <stdio.h>
 #include "ray.h"
 #include "vector.h"
 #include "mesh.h"
@@ -57,8 +56,8 @@ RaycastResult raycast(Vector origin, Vector direction, World* world) {
     }
     Vector rayDir = normalizeVec(direction);
 
-    for (int i = world->worldSize - 1; i >= 0; i--) {
-        Mesh mesh = world->meshes[world->drawOrder[i]]; // use draw order to shortcut
+    for (int i = world->worldSize - 1; i >= 0; i--) { // old optimization from when engine used painters alg.
+        Mesh mesh = world->meshes[i]; // Used to use undefined draw index. No clue how it didn't break logic.
 
         if (!mesh.collision) {
             continue;

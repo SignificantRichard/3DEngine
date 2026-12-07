@@ -25,7 +25,7 @@
 
 // Game Data
 
-#define GRAVITY 27.8f
+#define GRAVITY 98.8f
 #define TERMINAL_VELOCITY 300.0f
 
 // Inventory Data

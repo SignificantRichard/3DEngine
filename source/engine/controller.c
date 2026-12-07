@@ -1,5 +1,4 @@
 #include <SDL3/SDL_gamepad.h>
-#include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <math.h>
@@ -13,6 +12,9 @@ SDL_Gamepad* getGamepad() {
     return gamepad;
 }
 
+/**
+ * converts gamepad generic button names to their actual names
+ */
 char* getButtonName(SDL_Gamepad* gamepad, SDL_GamepadButton button) {
     switch (SDL_GetGamepadButtonLabel(gamepad, button)) {
     case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
@@ -27,15 +29,21 @@ char* getButtonName(SDL_Gamepad* gamepad, SDL_GamepadButton button) {
     }
 }
 
-void flipOnBit(int* x, int bit) {
+void flipOnBit(int* x, int bit) { // pov: that one ray
     *x |= (0b1 << bit);
 }
 
+/**
+ * grabs gamepad axis as float
+ */
 float getAxis(SDL_Gamepad* gamepad, SDL_GamepadAxis axis) {
     int16_t x = SDL_GetGamepadAxis(gamepad, axis);
     return ((float)x) / 32768.0f;
 }
 
+/**
+ * Grabs stick inputs as floats.
+ */
 void pollSticks(ControllerOutput* output, SDL_Gamepad* gamepad) {
     float lx = getAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTX);
     float ly = getAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTY);
@@ -56,6 +64,9 @@ void pollSticks(ControllerOutput* output, SDL_Gamepad* gamepad) {
     output->right = stick;
 }
 
+/**
+ * Polls triggers
+ */
 void pollTriggers(ControllerOutput* output, SDL_Gamepad* gamepad) {
     uint16_t l = SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
     uint16_t r = SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
@@ -78,6 +89,7 @@ void getGamepadInputs(ControllerOutput* output, SDL_Gamepad* gamepad) {
         return;
     }
 
+    // yuck
     if (SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_EAST)) {
         flipOnBit(bp, 0);
     }
