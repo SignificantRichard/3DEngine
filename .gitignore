@@ -9,6 +9,7 @@
 /asset/**
 
 /project_build
+/build-asan
 
 !/source/res/images/default.lif
 !/source/res/images/alternate.lif

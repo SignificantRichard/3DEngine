@@ -4,20 +4,42 @@
 #include "mesh.h"
 #include "instances.h"
 #include <stdint.h>
+#include <stdbool.h>
 
 #include <lua.h>
 #include <lauxlib.h>
 #include <lualib.h>
 
 typedef struct {
-    Mesh* meshes;
-    int worldSize; // TODO realloc in bulk
+    Mesh* mesh;
+    uint32_t tIndex;     // Current index in world->meshes
+    uint32_t generation; // Incremented when slot is reused
+    bool alive;
+} MeshPointer;
+
+typedef struct {
+    uint32_t slotIndex;
+    uint32_t generation;
+} MeshHandle;
+
+typedef struct PhysicsObject PhysicsObject;
+
+typedef struct {
+    Mesh* meshes; // This gets shifted a lot. Pointers will go stale fast.
+    uint32_t worldSize;
+    MeshPointer* meshPointers;
+    uint32_t pointerSize;
+    PhysicsObject* physicsObjects;
+    uint32_t physicsObjectCount;
     Body* character;
 } World;
 
-World createWorld();
+World createWorld(void);
 int addMeshToWorld(World* world, Mesh* mesh);
-void removeMeshFromWorld(World* world, int index);
+MeshHandle addMeshHandleToWorld(World* world, Mesh* mesh);
+Mesh* getMeshFromWorld(World* world, MeshHandle handle);
+void removeMeshFromWorld(World* world, uint32_t index);
+void removeMeshHandleFromWorld(World* world, MeshHandle handle);
 void destroyWorld(lua_State* L, World* world);
 
 #endif

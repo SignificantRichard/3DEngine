@@ -155,6 +155,9 @@ function UIHandleClass:move(x, y) end
 ---@field boxedLabelCount integer
 local UIManagerClass = {}
 
+---@type UIManager
+uiManager = uiManager
+
 ---@overload fun(self: UIManager, font: lightuserdata, text?: string, x?: integer, y?: integer): UIHandle
 ---@overload fun(self: UIManager, fontPath: string, fontSize?: integer, text?: string, x?: integer, y?: integer): UIHandle
 ---@param text? string
@@ -259,3 +262,10 @@ gpuDevice = gpuDevice
 
 ---@type lightuserdata?
 defaultFont = defaultFont
+
+---@class Camera
+---@field position Vector
+---@field rotation Vector
+
+---@type Camera
+camera = camera

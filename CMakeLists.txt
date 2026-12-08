@@ -19,6 +19,7 @@ set(SOURCE_FILES
     ./source/engine/main.c
     ./source/engine/entry.c
     ./source/engine/lua_bindings.c
+    ./source/engine/physics.c
 )
 
 add_executable(${PROJECT_NAME} ${SOURCE_FILES})

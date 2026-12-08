@@ -4,10 +4,7 @@
 #include "vector.h"
 #include "mesh.h"
 
-typedef struct {
-    Vector position;
-    Vector rotation;
-} Camera;
+typedef struct PhysicsObject PhysicsObject;
 
 typedef struct {
     Vector position;
@@ -20,6 +17,12 @@ typedef struct {
     float eyeHeight;
     uint8_t touchingGround;
     Mesh* model;
+    PhysicsObject* physics; // or embed/link as needed
 } Body;
+
+typedef struct {
+    Vector position;
+    Vector rotation;
+} Camera;
 
 #endif
