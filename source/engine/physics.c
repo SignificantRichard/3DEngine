@@ -207,6 +207,117 @@ static Vector estimateMeshCollisionNormal(
     return n;
 }
 
+static float estimateBoundingRadius(const Mesh* mesh) {
+    if (!mesh || !mesh->faces || mesh->faceAmount <= 0) {
+        return 1.0f;
+    }
+
+    float s = (mesh->scale != 0.0f) ? mesh->scale : 1.0f;
+    float maxDistSq = 0.01f;
+
+    for (int i = 0; i < mesh->faceAmount; i++) {
+        Face f = mesh->faces[i];
+        const Vector* verts[3] = { f.a, f.b, f.c };
+        for (int v = 0; v < 3; v++) {
+            if (!verts[v]) continue;
+            float lx = verts[v]->x * s;
+            float ly = verts[v]->y * s;
+            float lz = verts[v]->z * s;
+            float dSq = lx * lx + ly * ly + lz * lz;
+            if (dSq > maxDistSq) {
+                maxDistSq = dSq;
+            }
+        }
+    }
+
+    return sqrtf(maxDistSq);
+}
+
+static bool findEstimatedContactPoint(
+    const Mesh* meshA, Vector posA,
+    const Mesh* meshB, Vector posB,
+    Vector* outContact
+) {
+    if (!meshA || !meshB || !meshA->faces || !meshB->faces || !outContact) {
+        return false;
+    }
+
+    Vector zero = blankVector();
+    Vector sum = blankVector();
+    int hits = 0;
+
+    for (int i = 0; i < meshA->faceAmount; i++) {
+        for (int j = 0; j < meshB->faceAmount; j++) {
+            if (facesCollideBetweenSteps(meshA, meshA->faces[i], zero,
+                                       meshB, meshB->faces[j], zero)) {
+                Face fB = meshB->faces[j];
+                if (fB.a && fB.b && fB.c) {
+                    Vector wb0 = transformPointLocalToWorld(*fB.a, meshB);
+                    Vector wb1 = transformPointLocalToWorld(*fB.b, meshB);
+                    Vector wb2 = transformPointLocalToWorld(*fB.c, meshB);
+                    Vector centroid = createVector(
+                        (wb0.x + wb1.x + wb2.x) / 3.0f,
+                        (wb0.y + wb1.y + wb2.y) / 3.0f,
+                        (wb0.z + wb1.z + wb2.z) / 3.0f
+                    );
+                    vectorAdd(&sum, &centroid);
+                    hits++;
+                }
+            }
+        }
+    }
+
+    if (hits > 0) {
+        *outContact = vecScale(sum, 1.0f / (float)hits);
+        return true;
+    }
+
+    *outContact = createVector(
+        0.5f * (posA.x + posB.x),
+        0.5f * (posA.y + posB.y),
+        0.5f * (posA.z + posB.z)
+    );
+    return true;
+}
+
+static void applyOffsetAngularImpulse(
+    PhysicsObject* obj,
+    Vector contactPoint,
+    Vector impulse,
+    float sign,
+    float minImpactSpeed
+) {
+    if (!obj || obj->mass <= 0.0f) {
+        return;
+    }
+
+    // Ignore weak/resting contacts so objects settling on flat ground don't spin
+    float impMag = sqrtf(dot(impulse, impulse));
+    float deltaV = impMag / obj->mass;
+    if (deltaV < minImpactSpeed) {
+        return;
+    }
+
+    Vector r = vecDiff(contactPoint, obj->position);
+    float rSq = dot(r, r);
+    // Deadzone around center of mass to avoid numerical/centroid drift spin
+    if (rSq < 0.01f) {
+        return;
+    }
+
+    float radius = estimateBoundingRadius(&obj->mesh);
+    float inertia = 0.5f * obj->mass * radius * radius;
+    if (inertia < 0.001f) {
+        inertia = 0.001f;
+    }
+
+    Vector effectiveImpulse = vecScale(impulse, sign);
+    Vector angImpulse = cross(r, effectiveImpulse);
+    Vector dOmega = vecScale(angImpulse, 1.0f / inertia);
+
+    vectorAdd(&obj->rotationalVelocity, &dOmega);
+}
+
 static void resolveDynamicPair(PhysicsObject* a, PhysicsObject* b, float restitution) {
     if (a->mass <= 0.0f || b->mass <= 0.0f) {
         return;
@@ -233,9 +344,19 @@ static void resolveDynamicPair(PhysicsObject* a, PhysicsObject* b, float restitu
 
     vectorAdd(&a->velocity, &dvA);
     vectorSub(&b->velocity, &dvB);
+
+    Vector contact;
+    if (findEstimatedContactPoint(&a->mesh, a->position, &b->mesh, b->position, &contact)) {
+        applyOffsetAngularImpulse(a, contact, impulse, +1.0f, 1.0f);
+        applyOffsetAngularImpulse(b, contact, impulse, -1.0f, 1.0f);
+    }
 }
 
 static void resolveDynamicAgainstStaticMesh(PhysicsObject* a, const Mesh* staticMesh, float restitution) {
+    if (!a || !staticMesh || a->mass <= 0.0f) {
+        return;
+    }
+
     Vector relVel = a->velocity; // Static mesh has zero velocity
     Vector n = estimateMeshCollisionNormal(&a->mesh, a->position, staticMesh, staticMesh->position, relVel);
     if (dot(n, n) <= 0.5f) {
@@ -250,6 +371,12 @@ static void resolveDynamicAgainstStaticMesh(PhysicsObject* a, const Mesh* static
     // Infinite-mass bounce: v' = v - (1 + e) * (v · n) * n
     Vector dv = vecScale(n, -(1.0f + restitution) * velAlongNormal);
     vectorAdd(&a->velocity, &dv);
+
+    Vector impulse = vecScale(dv, a->mass);
+    Vector contact;
+    if (findEstimatedContactPoint(&a->mesh, a->position, staticMesh, staticMesh->position, &contact)) {
+        applyOffsetAngularImpulse(a, contact, impulse, +1.0f, 1.5f);
+    }
 }
 
 static Vector projectOutNormal(Vector delta, Vector n) {
@@ -259,6 +386,60 @@ static Vector projectOutNormal(Vector delta, Vector n) {
         return vecDiff(delta, remove);
     }
     return delta;
+}
+
+static bool rotationCausesCollision(
+    const World* world,
+    uint32_t selfIdx,
+    const PhysicsObject* obj,
+    Vector nextPos,
+    Vector nextRot,
+    const Vector* stepDeltas,
+    const bool* isPhysicsWorldMesh
+) {
+    if (!obj || !obj->hasMesh) {
+        return false;
+    }
+
+    Mesh testMesh = obj->mesh;
+    testMesh.position = nextPos;
+    testMesh.rotation = nextRot;
+
+    Vector zero = blankVector();
+
+    for (uint32_t j = 0; j < world->physicsObjectCount; j++) {
+        if (j == selfIdx) continue;
+        const PhysicsObject* other = &world->physicsObjects[j];
+        if (other->type != Classic || !other->hasMesh) continue;
+
+        Mesh otherMesh = other->mesh;
+        // Objects before selfIdx already have stepDeltas applied; objects after do not
+        if (j < selfIdx) {
+            otherMesh.position = other->position;
+            otherMesh.rotation = other->rotation;
+            if (modelsCollideBetweenSteps(&testMesh, zero, &otherMesh, zero)) {
+                return true;
+            }
+        } else {
+            otherMesh.position = other->position;
+            otherMesh.rotation = other->rotation;
+            if (modelsCollideBetweenSteps(&testMesh, zero, &otherMesh, stepDeltas[j])) {
+                return true;
+            }
+        }
+    }
+
+    for (uint32_t mIdx = 0; mIdx < world->worldSize; mIdx++) {
+        if (isPhysicsWorldMesh && isPhysicsWorldMesh[mIdx]) continue;
+        const Mesh* staticMesh = &world->meshes[mIdx];
+        if (staticMesh->collision == 0) continue;
+
+        if (modelsCollideBetweenSteps(&testMesh, zero, staticMesh, zero)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 void calculatePhysics(World* world, double dt) {
@@ -369,16 +550,33 @@ void calculatePhysics(World* world, double dt) {
     }
 
     // Apply
+    float angDamping = powf(0.35f, f_dt);
     for (uint32_t i = 0; i < count; i++) {
         PhysicsObject* obj = &world->physicsObjects[i];
         if (obj->type != Classic) {
             continue;
         }
 
-        vectorAdd(&obj->position, &stepDeltas[i]);
+        Vector nextPos = obj->position;
+        vectorAdd(&nextPos, &stepDeltas[i]);
 
         Vector stepRot = vecScale(obj->rotationalVelocity, f_dt);
-        vectorAdd(&obj->rotation, &stepRot);
+        Vector nextRot = obj->rotation;
+        vectorAdd(&nextRot, &stepRot);
+
+        if (obj->hasMesh && (dot(stepRot, stepRot) > 0.0f) &&
+            rotationCausesCollision(world, i, obj, nextPos, nextRot, stepDeltas, isPhysicsWorldMesh)) {
+            obj->rotationalVelocity = blankVector();
+            nextRot = obj->rotation;
+        } else {
+            obj->rotationalVelocity = vecScale(obj->rotationalVelocity, angDamping);
+            if (dot(obj->rotationalVelocity, obj->rotationalVelocity) < 0.0001f) {
+                obj->rotationalVelocity = blankVector();
+            }
+        }
+
+        obj->position = nextPos;
+        obj->rotation = nextRot;
 
         obj->netForce = blankVector();
         syncPhysicsMeshWithWorld(world, obj);
