@@ -109,6 +109,7 @@ static MeshHandle spawnPhysicsCube(World* world, AssetManager* assetManager, Vec
 
     PhysicsObject cubePhys = createPhysicsObject(world, cubeHandle, Classic, mass);
     cubePhys.position = spawnPos;
+    cubePhys.rotation = createVector(45.f, 0.f, 0.f);
     cubePhys.mass = 0.1f;
     if (addPhysicsObjectToWorld(world, &cubePhys) < 0) {
         return invalid;
