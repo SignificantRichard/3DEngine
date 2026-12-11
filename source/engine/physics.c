@@ -12,38 +12,31 @@
 #define CLASSIC_DYNAMIC_FRICTION 0.35f
 #define RESTING_ALIGN_RATE 32.0f
 #define RESTING_MAX_TILT_RAD 1.35f
+#define MAX_COLLECTED_HITS 32
 
-Vector transformPointLocalToWorld(Vector p, const Mesh* mesh) {
-    float s = (mesh->scale != 0.0f) ? mesh->scale : 1.0f;
-    Vector out = createVector(p.x * s, p.y * s, p.z * s);
+typedef struct {
+    float s;
+    float cx, sx;
+    float cy, sy;
+    float cz, sz;
+    Vector pos;
+} MeshTransformCache;
 
-    /* Apply XYZ rotation matching buildModelMatrix in render.c */
-    float cx = cosf(mesh->rotation.x), sx = sinf(mesh->rotation.x);
-    float cy = cosf(mesh->rotation.y), sy = sinf(mesh->rotation.y);
-    float cz = cosf(mesh->rotation.z), sz = sinf(mesh->rotation.z);
+typedef struct {
+    int idxA;
+    int idxB;
+    Vector wa0, wa1, wa2;
+    Vector wb0, wb1, wb2;
+} FaceHitPair;
 
-    /* Rx */
-    float y1 = out.y * cx - out.z * sx;
-    float z1 = out.y * sx + out.z * cx;
-    out.y = y1;
-    out.z = z1;
+static inline float min3f(float a, float b, float c) {
+    float m = (a < b) ? a : b;
+    return (c < m) ? c : m;
+}
 
-    /* Ry */
-    float x2 = out.x * cy + out.z * sy;
-    float z2 = -out.x * sy + out.z * cy;
-    out.x = x2;
-    out.z = z2;
-
-    /* Rz */
-    float x3 = out.x * cz - out.y * sz;
-    float y3 = out.x * sz + out.y * cz;
-    out.x = x3;
-    out.y = y3;
-
-    out.x += mesh->position.x;
-    out.y += mesh->position.y;
-    out.z += mesh->position.z;
-    return out;
+static inline float max3f(float a, float b, float c) {
+    float m = (a > b) ? a : b;
+    return (c > m) ? c : m;
 }
 
 static Vector vecScale(Vector v, float s) {
@@ -58,18 +51,193 @@ static Vector vecDiff(Vector a, Vector b) {
     return out;
 }
 
-static Vector getWorldFaceNormal(const Mesh* mesh, int faceIdx, Vector wa0, Vector wa1, Vector wa2) {
+static MeshTransformCache buildMeshTransformCache(const Mesh* mesh) {
+    MeshTransformCache c;
+    c.s = (mesh && mesh->scale != 0.0f) ? mesh->scale : 1.0f;
+    Vector rot = mesh ? mesh->rotation : blankVector();
+    c.cx = cosf(rot.x); c.sx = sinf(rot.x);
+    c.cy = cosf(rot.y); c.sy = sinf(rot.y);
+    c.cz = cosf(rot.z); c.sz = sinf(rot.z);
+    c.pos = mesh ? mesh->position : blankVector();
+    return c;
+}
+
+static Vector transformPointCached(Vector p, const MeshTransformCache* c) {
+    float x = p.x * c->s;
+    float y = p.y * c->s;
+    float z = p.z * c->s;
+
+    /* Rx */
+    float y1 = y * c->cx - z * c->sx;
+    float z1 = y * c->sx + z * c->cx;
+
+    /* Ry */
+    float x2 = x * c->cy + z1 * c->sy;
+    float z2 = -x * c->sy + z1 * c->cy;
+
+    /* Rz */
+    return createVector(
+        x2 * c->cz - y1 * c->sz + c->pos.x,
+        x2 * c->sz + y1 * c->cz + c->pos.y,
+        z2 + c->pos.z
+    );
+}
+
+Vector transformPointLocalToWorld(Vector p, const Mesh* mesh) {
+    if (!mesh) {
+        return p;
+    }
+    MeshTransformCache c = buildMeshTransformCache(mesh);
+    return transformPointCached(p, &c);
+}
+
+static float computeLocalMaxRadius(const Mesh* mesh) {
+    if (!mesh || !mesh->faces || mesh->faceAmount <= 0) {
+        return 1.0f;
+    }
+
+    float maxSq = 0.0001f;
+    for (int i = 0; i < mesh->faceAmount; i++) {
+        Face f = mesh->faces[i];
+        const Vector* verts[3] = { f.a, f.b, f.c };
+        for (int v = 0; v < 3; v++) {
+            if (!verts[v]) continue;
+            float dSq = verts[v]->x * verts[v]->x +
+                        verts[v]->y * verts[v]->y +
+                        verts[v]->z * verts[v]->z;
+            if (dSq > maxSq) {
+                maxSq = dSq;
+            }
+        }
+    }
+    return sqrtf(maxSq);
+}
+
+static bool meshesBroadphaseOverlap(
+    const Mesh* meshA, float radA, Vector deltaA,
+    const Mesh* meshB, float radB, Vector deltaB
+) {
+    float scaleA = (meshA->scale != 0.0f) ? meshA->scale : 1.0f;
+    float scaleB = (meshB->scale != 0.0f) ? meshB->scale : 1.0f;
+
+    float moveRadiusA = 0.5f * sqrtf(dot(deltaA, deltaA));
+    float moveRadiusB = 0.5f * sqrtf(dot(deltaB, deltaB));
+    float maxDist = (radA * scaleA) + moveRadiusA + (radB * scaleB) + moveRadiusB;
+
+    float dx = (meshA->position.x + deltaA.x * 0.5f) - (meshB->position.x + deltaB.x * 0.5f);
+    float dy = (meshA->position.y + deltaA.y * 0.5f) - (meshB->position.y + deltaB.y * 0.5f);
+    float dz = (meshA->position.z + deltaA.z * 0.5f) - (meshB->position.z + deltaB.z * 0.5f);
+
+    return (dx * dx + dy * dy + dz * dz) <= (maxDist * maxDist);
+}
+
+static bool sweptTriAabbOverlap(
+    Vector a0, Vector a1, Vector a2, Vector deltaA,
+    Vector b0, Vector b1, Vector b2, Vector deltaB
+) {
+    float aMinX = min3f(a0.x, a1.x, a2.x);
+    float aMaxX = max3f(a0.x, a1.x, a2.x);
+    if (deltaA.x < 0.0f) aMinX += deltaA.x; else aMaxX += deltaA.x;
+
+    float aMinY = min3f(a0.y, a1.y, a2.y);
+    float aMaxY = max3f(a0.y, a1.y, a2.y);
+    if (deltaA.y < 0.0f) aMinY += deltaA.y; else aMaxY += deltaA.y;
+
+    float aMinZ = min3f(a0.z, a1.z, a2.z);
+    float aMaxZ = max3f(a0.z, a1.z, a2.z);
+    if (deltaA.z < 0.0f) aMinZ += deltaA.z; else aMaxZ += deltaA.z;
+
+    float bMinX = min3f(b0.x, b1.x, b2.x);
+    float bMaxX = max3f(b0.x, b1.x, b2.x);
+    if (deltaB.x < 0.0f) bMinX += deltaB.x; else bMaxX += deltaB.x;
+
+    float bMinY = min3f(b0.y, b1.y, b2.y);
+    float bMaxY = max3f(b0.y, b1.y, b2.y);
+    if (deltaB.y < 0.0f) bMinY += deltaB.y; else bMaxY += deltaB.y;
+
+    float bMinZ = min3f(b0.z, b1.z, b2.z);
+    float bMaxZ = max3f(b0.z, b1.z, b2.z);
+    if (deltaB.z < 0.0f) bMinZ += deltaB.z; else bMaxZ += deltaB.z;
+
+    return (aMaxX >= bMinX && aMinX <= bMaxX) &&
+           (aMaxY >= bMinY && aMinY <= bMaxY) &&
+           (aMaxZ >= bMinZ && aMinZ <= bMaxZ);
+}
+
+static int collectCollidingFacePairsCached(
+    const Mesh* meshA, float radA, Vector deltaA,
+    const Mesh* meshB, float radB, Vector deltaB,
+    FaceHitPair* outHits, int maxHits,
+    bool stopOnFirst
+) {
+    if (!meshA || !meshB || !meshA->faces || !meshB->faces ||
+        meshA->faceAmount <= 0 || meshB->faceAmount <= 0 ||
+        !outHits || maxHits <= 0) {
+        return 0;
+    }
+
+    if (!meshesBroadphaseOverlap(meshA, radA, deltaA, meshB, radB, deltaB)) {
+        return 0;
+    }
+
+    MeshTransformCache cacheA = buildMeshTransformCache(meshA);
+    MeshTransformCache cacheB = buildMeshTransformCache(meshB);
+    int hitCount = 0;
+
+    for (int i = 0; i < meshA->faceAmount; i++) {
+        Face fa = meshA->faces[i];
+        if (!fa.a || !fa.b || !fa.c) continue;
+
+        Vector a0 = transformPointCached(*fa.a, &cacheA);
+        Vector a1 = transformPointCached(*fa.b, &cacheA);
+        Vector a2 = transformPointCached(*fa.c, &cacheA);
+        Face worldA = createFace(&a0, &a1, &a2);
+
+        for (int j = 0; j < meshB->faceAmount; j++) {
+            Face fb = meshB->faces[j];
+            if (!fb.a || !fb.b || !fb.c) continue;
+
+            Vector b0 = transformPointCached(*fb.a, &cacheB);
+            Vector b1 = transformPointCached(*fb.b, &cacheB);
+            Vector b2 = transformPointCached(*fb.c, &cacheB);
+
+            if (!sweptTriAabbOverlap(a0, a1, a2, deltaA, b0, b1, b2, deltaB)) {
+                continue;
+            }
+
+            Face worldB = createFace(&b0, &b1, &b2);
+            if (facesCollidedSwept(worldA, deltaA, worldB, deltaB) != 0) {
+                outHits[hitCount++] = (FaceHitPair){
+                    .idxA = i, .idxB = j,
+                    .wa0 = a0, .wa1 = a1, .wa2 = a2,
+                    .wb0 = b0, .wb1 = b1, .wb2 = b2
+                };
+                if (stopOnFirst || hitCount >= maxHits) {
+                    return hitCount;
+                }
+            }
+        }
+    }
+
+    return hitCount;
+}
+
+static Vector getWorldFaceNormalCached(
+    const Mesh* mesh, int faceIdx,
+    Vector wa0, Vector wa1, Vector wa2,
+    const MeshTransformCache* cache
+) {
     Face worldFace = createFace(&wa0, &wa1, &wa2);
     Vector n = computeFaceNormal(worldFace);
     if (dot(n, n) > 0.5f) {
         return n;
     }
 
-    if (mesh && mesh->normals && faceIdx >= 0 && faceIdx < mesh->normalAmount) {
+    if (mesh && mesh->normals && faceIdx >= 0 && faceIdx < mesh->normalAmount && cache) {
         Vector localN = mesh->normals[faceIdx];
         Vector origin = blankVector();
-        Vector p0 = transformPointLocalToWorld(origin, mesh);
-        Vector p1 = transformPointLocalToWorld(localN, mesh);
+        Vector p0 = transformPointCached(origin, cache);
+        Vector p1 = transformPointCached(localN, cache);
         Vector rotN = vecDiff(p1, p0);
         normalizeVector(&rotN);
         if (dot(rotN, rotN) > 0.5f) {
@@ -88,13 +256,20 @@ bool facesCollideBetweenSteps(
         return false;
     }
 
-    Vector a0 = transformPointLocalToWorld(*faceA.a, meshA);
-    Vector a1 = transformPointLocalToWorld(*faceA.b, meshA);
-    Vector a2 = transformPointLocalToWorld(*faceA.c, meshA);
+    MeshTransformCache cacheA = buildMeshTransformCache(meshA);
+    MeshTransformCache cacheB = buildMeshTransformCache(meshB);
 
-    Vector b0 = transformPointLocalToWorld(*faceB.a, meshB);
-    Vector b1 = transformPointLocalToWorld(*faceB.b, meshB);
-    Vector b2 = transformPointLocalToWorld(*faceB.c, meshB);
+    Vector a0 = transformPointCached(*faceA.a, &cacheA);
+    Vector a1 = transformPointCached(*faceA.b, &cacheA);
+    Vector a2 = transformPointCached(*faceA.c, &cacheA);
+
+    Vector b0 = transformPointCached(*faceB.a, &cacheB);
+    Vector b1 = transformPointCached(*faceB.b, &cacheB);
+    Vector b2 = transformPointCached(*faceB.c, &cacheB);
+
+    if (!sweptTriAabbOverlap(a0, a1, a2, deltaA, b0, b1, b2, deltaB)) {
+        return false;
+    }
 
     Face worldA = createFace(&a0, &a1, &a2);
     Face worldB = createFace(&b0, &b1, &b2);
@@ -109,16 +284,10 @@ bool modelsCollideBetweenSteps(
     if (!meshA || !meshB || !meshA->faces || !meshB->faces) {
         return false;
     }
-
-    for (int i = 0; i < meshA->faceAmount; i++) {
-        for (int j = 0; j < meshB->faceAmount; j++) {
-            if (facesCollideBetweenSteps(meshA, meshA->faces[i], deltaA, meshB, meshB->faces[j], deltaB)) {
-                return true;
-            }
-        }
-    }
-
-    return false;
+    float radA = computeLocalMaxRadius(meshA);
+    float radB = computeLocalMaxRadius(meshB);
+    FaceHitPair hit;
+    return collectCollidingFacePairsCached(meshA, radA, deltaA, meshB, radB, deltaB, &hit, 1, true) > 0;
 }
 
 static Vector projectOutNormal(Vector delta, Vector n) {
@@ -141,7 +310,6 @@ static void syncPhysicsMeshWithWorld(World* world, PhysicsObject* obj) {
         return;
     }
 
-    // Refresh geometry pointers/counts in case worldMesh changed, then mirror physics transform
     obj->mesh = *worldMesh;
     obj->mesh.position = obj->position;
     obj->mesh.rotation = obj->rotation;
@@ -161,7 +329,8 @@ PhysicsObject createPhysicsObject(World* world, MeshHandle meshHandle, enum Phys
     obj.rotation = blankVector();
     obj.rotationalVelocity = blankVector();
     obj.mass = mass;
-    obj.type = type;
+    obj.type = Classic;
+    (void)type;
 
     Mesh* worldMesh = getMeshFromWorld(world, meshHandle);
     if (worldMesh) {
@@ -191,39 +360,27 @@ int addPhysicsObjectToWorld(World* world, PhysicsObject* obj) {
 
     world->physicsObjects = temp;
     world->physicsObjects[world->physicsObjectCount] = *obj;
+    world->physicsObjects[world->physicsObjectCount].type = Classic;
     syncPhysicsMeshWithWorld(world, &world->physicsObjects[world->physicsObjectCount]);
     world->physicsObjectCount = newCount;
     return (int)(newCount - 1);
 }
 
-static Vector estimateMeshCollisionNormal(
-    const Mesh* meshA, Vector posA,
-    const Mesh* meshB, Vector posB,
-    Vector relVel
+static Vector normalFromHitsOrFallback(
+    const Mesh* meshB,
+    const FaceHitPair* hits, int hitCount,
+    Vector posA, Vector posB, Vector relVel
 ) {
-    if (meshA && meshB && meshA->faces && meshB->faces) {
-        Vector zero = blankVector();
-        for (int i = 0; i < meshA->faceAmount; i++) {
-            for (int j = 0; j < meshB->faceAmount; j++) {
-                if (facesCollideBetweenSteps(meshA, meshA->faces[i], zero,
-                                           meshB, meshB->faces[j], zero)) {
-                    Face f = meshB->faces[j];
-                    if (f.a && f.b && f.c) {
-                        Vector wb0 = transformPointLocalToWorld(*f.a, meshB);
-                        Vector wb1 = transformPointLocalToWorld(*f.b, meshB);
-                        Vector wb2 = transformPointLocalToWorld(*f.c, meshB);
-                        Vector n = getWorldFaceNormal(meshB, j, wb0, wb1, wb2);
-                        if (dot(n, n) > 0.5f) {
-                            // Orient n from A -> B
-                            Vector centerDiff = vecDiff(posB, posA);
-                            if (dot(n, centerDiff) < 0.0f) {
-                                n = vecScale(n, -1.0f);
-                            }
-                            return n;
-                        }
-                    }
-                }
+    if (meshB && hits && hitCount > 0) {
+        MeshTransformCache cacheB = buildMeshTransformCache(meshB);
+        const FaceHitPair* h = &hits[0];
+        Vector n = getWorldFaceNormalCached(meshB, h->idxB, h->wb0, h->wb1, h->wb2, &cacheB);
+        if (dot(n, n) > 0.5f) {
+            Vector centerDiff = vecDiff(posB, posA);
+            if (dot(n, centerDiff) < 0.0f) {
+                n = vecScale(n, -1.0f);
             }
+            return n;
         }
     }
 
@@ -238,81 +395,33 @@ static Vector estimateMeshCollisionNormal(
     return n;
 }
 
-static float estimateBoundingRadius(const Mesh* mesh) {
-    if (!mesh || !mesh->faces || mesh->faceAmount <= 0) {
-        return 1.0f;
-    }
-
-    float s = (mesh->scale != 0.0f) ? mesh->scale : 1.0f;
-    float maxDistSq = 0.01f;
-
-    for (int i = 0; i < mesh->faceAmount; i++) {
-        Face f = mesh->faces[i];
-        const Vector* verts[3] = { f.a, f.b, f.c };
-        for (int v = 0; v < 3; v++) {
-            if (!verts[v]) continue;
-            float lx = verts[v]->x * s;
-            float ly = verts[v]->y * s;
-            float lz = verts[v]->z * s;
-            float dSq = lx * lx + ly * ly + lz * lz;
-            if (dSq > maxDistSq) {
-                maxDistSq = dSq;
-            }
-        }
-    }
-
-    return sqrtf(maxDistSq);
-}
-
-static bool findEstimatedContactPoint(
-    const Mesh* meshA, Vector posA,
-    const Mesh* meshB, Vector posB,
-    Vector* outContact
+static Vector contactFromHitsOrMidpoint(
+    const FaceHitPair* hits, int hitCount,
+    Vector posA, Vector posB
 ) {
-    if (!meshA || !meshB || !meshA->faces || !meshB->faces || !outContact) {
-        return false;
-    }
-
-    Vector zero = blankVector();
-    Vector sum = blankVector();
-    int hits = 0;
-
-    for (int i = 0; i < meshA->faceAmount; i++) {
-        for (int j = 0; j < meshB->faceAmount; j++) {
-            if (facesCollideBetweenSteps(meshA, meshA->faces[i], zero,
-                                       meshB, meshB->faces[j], zero)) {
-                Face fB = meshB->faces[j];
-                if (fB.a && fB.b && fB.c) {
-                    Vector wb0 = transformPointLocalToWorld(*fB.a, meshB);
-                    Vector wb1 = transformPointLocalToWorld(*fB.b, meshB);
-                    Vector wb2 = transformPointLocalToWorld(*fB.c, meshB);
-                    Vector centroid = createVector(
-                        (wb0.x + wb1.x + wb2.x) / 3.0f,
-                        (wb0.y + wb1.y + wb2.y) / 3.0f,
-                        (wb0.z + wb1.z + wb2.z) / 3.0f
-                    );
-                    vectorAdd(&sum, &centroid);
-                    hits++;
-                }
-            }
+    if (hits && hitCount > 0) {
+        Vector sum = blankVector();
+        for (int k = 0; k < hitCount; k++) {
+            Vector centroid = createVector(
+                (hits[k].wb0.x + hits[k].wb1.x + hits[k].wb2.x) / 3.0f,
+                (hits[k].wb0.y + hits[k].wb1.y + hits[k].wb2.y) / 3.0f,
+                (hits[k].wb0.z + hits[k].wb1.z + hits[k].wb2.z) / 3.0f
+            );
+            vectorAdd(&sum, &centroid);
         }
+        return vecScale(sum, 1.0f / (float)hitCount);
     }
 
-    if (hits > 0) {
-        *outContact = vecScale(sum, 1.0f / (float)hits);
-        return true;
-    }
-
-    *outContact = createVector(
+    return createVector(
         0.5f * (posA.x + posB.x),
         0.5f * (posA.y + posB.y),
         0.5f * (posA.z + posB.z)
     );
-    return true;
 }
 
 static void applyOffsetAngularImpulse(
     PhysicsObject* obj,
+    float radius,
     Vector contactPoint,
     Vector impulse,
     float sign,
@@ -329,13 +438,13 @@ static void applyOffsetAngularImpulse(
     }
 
     Vector r = vecDiff(contactPoint, obj->position);
-    float rSq = dot(r, r);
-    if (rSq < 0.01f) {
+    if (dot(r, r) < 0.01f) {
         return;
     }
 
-    float radius = estimateBoundingRadius(&obj->mesh);
-    float inertia = 0.5f * obj->mass * radius * radius;
+    float scale = (obj->mesh.scale != 0.0f) ? obj->mesh.scale : 1.0f;
+    float effRadius = radius * scale;
+    float inertia = 0.5f * obj->mass * effRadius * effRadius;
     if (inertia < 0.001f) {
         inertia = 0.001f;
     }
@@ -351,8 +460,7 @@ static Vector computeTangentDirection(Vector relVel, Vector normal) {
     float vn = dot(relVel, normal);
     Vector normalPart = vecScale(normal, vn);
     Vector tangent = vecDiff(relVel, normalPart);
-    float magSq = dot(tangent, tangent);
-    if (magSq < 1e-6f) {
+    if (dot(tangent, tangent) < 1e-6f) {
         return blankVector();
     }
     normalizeVector(&tangent);
@@ -387,9 +495,7 @@ static void applyFrictionImpulse(
     if (b && b->mass > 0.0f) {
         float invMassSum = (1.0f / a->mass) + (1.0f / b->mass);
         jt = vt / invMassSum;
-        if (jt > maxFrictionMag) {
-            jt = maxFrictionMag;
-        }
+        if (jt > maxFrictionMag) jt = maxFrictionMag;
         Vector frictionImp = vecScale(tangent, jt);
         Vector dvA = vecScale(frictionImp, -1.0f / a->mass);
         Vector dvB = vecScale(frictionImp, 1.0f / b->mass);
@@ -397,24 +503,30 @@ static void applyFrictionImpulse(
         vectorAdd(&b->velocity, &dvB);
     } else {
         jt = vt * a->mass;
-        if (jt > maxFrictionMag) {
-            jt = maxFrictionMag;
-        }
+        if (jt > maxFrictionMag) jt = maxFrictionMag;
         Vector dv = vecScale(tangent, -jt / a->mass);
         vectorAdd(&a->velocity, &dv);
     }
 }
 
-static void resolveDynamicPair(PhysicsObject* a, PhysicsObject* b, float restitution) {
+static void resolveClassicPair(
+    PhysicsObject* a, float radA,
+    PhysicsObject* b, float radB,
+    const FaceHitPair* hits, int hitCount,
+    float restitution,
+    Vector* outNormal
+) {
+    *outNormal = blankVector();
     if (a->mass <= 0.0f || b->mass <= 0.0f) {
         return;
     }
 
     Vector relVel = vecDiff(a->velocity, b->velocity);
-    Vector n = estimateMeshCollisionNormal(&a->mesh, a->position, &b->mesh, b->position, relVel);
+    Vector n = normalFromHitsOrFallback(&b->mesh, hits, hitCount, a->position, b->position, relVel);
     if (dot(n, n) <= 0.5f) {
         return;
     }
+    *outNormal = n;
 
     float velAlongNormal = dot(relVel, n);
     if (velAlongNormal <= 0.0f) {
@@ -432,50 +544,51 @@ static void resolveDynamicPair(PhysicsObject* a, PhysicsObject* b, float restitu
     vectorAdd(&a->velocity, &dvA);
     vectorSub(&b->velocity, &dvB);
 
-    float normalMag = fabsf(j);
-    applyFrictionImpulse(a, b, n, normalMag, CLASSIC_DYNAMIC_FRICTION);
+    applyFrictionImpulse(a, b, n, fabsf(j), CLASSIC_DYNAMIC_FRICTION);
 
-    Vector contact;
-    if (findEstimatedContactPoint(&a->mesh, a->position, &b->mesh, b->position, &contact)) {
-        applyOffsetAngularImpulse(a, contact, impulse, +1.0f, 1.0f);
-        applyOffsetAngularImpulse(b, contact, impulse, -1.0f, 1.0f);
-    }
+    Vector contact = contactFromHitsOrMidpoint(hits, hitCount, a->position, b->position);
+    applyOffsetAngularImpulse(a, radA, contact, impulse, +1.0f, 1.0f);
+    applyOffsetAngularImpulse(b, radB, contact, impulse, -1.0f, 1.0f);
 }
 
-static void resolveDynamicAgainstStaticMesh(PhysicsObject* a, const Mesh* staticMesh, float restitution) {
+static void resolveClassicAgainstStaticMesh(
+    PhysicsObject* a, float radA,
+    const Mesh* staticMesh,
+    const FaceHitPair* hits, int hitCount,
+    float restitution,
+    Vector* outNormal
+) {
+    *outNormal = blankVector();
     if (!a || !staticMesh || a->mass <= 0.0f) {
         return;
     }
 
-    Vector relVel = a->velocity; // Static mesh has zero velocity
-    Vector n = estimateMeshCollisionNormal(&a->mesh, a->position, staticMesh, staticMesh->position, relVel);
+    Vector n = normalFromHitsOrFallback(staticMesh, hits, hitCount, a->position, staticMesh->position, a->velocity);
     if (dot(n, n) <= 0.5f) {
         return;
     }
+    *outNormal = n;
 
-    float velAlongNormal = dot(relVel, n);
+    float velAlongNormal = dot(a->velocity, n);
     if (velAlongNormal <= 0.0f) {
         return;
     }
 
-    // Infinite-mass bounce: v' = v - (1 + e) * (v · n) * n
     Vector dv = vecScale(n, -(1.0f + restitution) * velAlongNormal);
     vectorAdd(&a->velocity, &dv);
 
     Vector impulse = vecScale(dv, a->mass);
-    float normalMag = fabsf(dot(impulse, n));
-    applyFrictionImpulse(a, NULL, n, normalMag, CLASSIC_DYNAMIC_FRICTION);
+    applyFrictionImpulse(a, NULL, n, fabsf(dot(impulse, n)), CLASSIC_DYNAMIC_FRICTION);
 
-    Vector contact;
-    if (findEstimatedContactPoint(&a->mesh, a->position, staticMesh, staticMesh->position, &contact)) {
-        applyOffsetAngularImpulse(a, contact, impulse, +1.0f, 1.5f);
-    }
+    Vector contact = contactFromHitsOrMidpoint(hits, hitCount, a->position, staticMesh->position);
+    applyOffsetAngularImpulse(a, radA, contact, impulse, +1.0f, 1.5f);
 }
 
 static bool anyStaticCollisionBetweenSteps(
     const World* world,
-    const Mesh* mesh,
+    const Mesh* mesh, float meshRad,
     Vector delta,
+    const float* worldRadii,
     const bool* isPhysicsWorldMesh
 ) {
     if (!world || !mesh || !mesh->faces) {
@@ -483,6 +596,8 @@ static bool anyStaticCollisionBetweenSteps(
     }
 
     Vector zeroDelta = blankVector();
+    FaceHitPair hit;
+
     for (uint32_t mIdx = 0; mIdx < world->worldSize; mIdx++) {
         if (isPhysicsWorldMesh && isPhysicsWorldMesh[mIdx]) {
             continue;
@@ -493,7 +608,8 @@ static bool anyStaticCollisionBetweenSteps(
             continue;
         }
 
-        if (modelsCollideBetweenSteps(mesh, delta, staticMesh, zeroDelta)) {
+        float statRad = worldRadii ? worldRadii[mIdx] : computeLocalMaxRadius(staticMesh);
+        if (collectCollidingFacePairsCached(mesh, meshRad, delta, staticMesh, statRad, zeroDelta, &hit, 1, true) > 0) {
             return true;
         }
     }
@@ -504,10 +620,12 @@ static bool anyStaticCollisionBetweenSteps(
 static bool rotationCausesCollision(
     const World* world,
     uint32_t selfIdx,
-    const PhysicsObject* obj,
+    const PhysicsObject* obj, float objRad,
     Vector nextPos,
     Vector nextRot,
     const Vector* stepDeltas,
+    const float* objRadii,
+    const float* worldRadii,
     const bool* isPhysicsWorldMesh
 ) {
     if (!obj || !obj->hasMesh) {
@@ -523,19 +641,25 @@ static bool rotationCausesCollision(
     testMesh.rotation = nextRot;
 
     Vector zero = blankVector();
+    FaceHitPair hit;
 
     for (uint32_t j = 0; j < world->physicsObjectCount; j++) {
         if (j == selfIdx) continue;
         const PhysicsObject* other = &world->physicsObjects[j];
-        if (other->type != Classic || !other->hasMesh) continue;
+        if (!other->hasMesh) continue;
 
         Mesh otherMesh = other->mesh;
         otherMesh.position = other->position;
         otherMesh.rotation = other->rotation;
         Vector otherDelta = (j < selfIdx) ? zero : stepDeltas[j];
+        float otherRad = objRadii ? objRadii[j] : computeLocalMaxRadius(&otherMesh);
 
-        bool alreadyColliding = modelsCollideBetweenSteps(&currentPosMesh, zero, &otherMesh, otherDelta);
-        if (!alreadyColliding && modelsCollideBetweenSteps(&testMesh, zero, &otherMesh, otherDelta)) {
+        bool alreadyColliding = collectCollidingFacePairsCached(
+            &currentPosMesh, objRad, zero, &otherMesh, otherRad, otherDelta, &hit, 1, true
+        ) > 0;
+        if (!alreadyColliding && collectCollidingFacePairsCached(
+                &testMesh, objRad, zero, &otherMesh, otherRad, otherDelta, &hit, 1, true
+            ) > 0) {
             return true;
         }
     }
@@ -545,8 +669,13 @@ static bool rotationCausesCollision(
         const Mesh* staticMesh = &world->meshes[mIdx];
         if (staticMesh->collision == 0) continue;
 
-        bool alreadyColliding = modelsCollideBetweenSteps(&currentPosMesh, zero, staticMesh, zero);
-        if (!alreadyColliding && modelsCollideBetweenSteps(&testMesh, zero, staticMesh, zero)) {
+        float statRad = worldRadii ? worldRadii[mIdx] : computeLocalMaxRadius(staticMesh);
+        bool alreadyColliding = collectCollidingFacePairsCached(
+            &currentPosMesh, objRad, zero, staticMesh, statRad, zero, &hit, 1, true
+        ) > 0;
+        if (!alreadyColliding && collectCollidingFacePairsCached(
+                &testMesh, objRad, zero, staticMesh, statRad, zero, &hit, 1, true
+            ) > 0) {
             return true;
         }
     }
@@ -556,8 +685,9 @@ static bool rotationCausesCollision(
 
 static bool findSupportFaceNormal(
     const World* world,
-    const PhysicsObject* obj,
+    const PhysicsObject* obj, float objRad,
     Vector delta,
+    const float* worldRadii,
     const bool* isPhysicsWorldMesh,
     Vector* outNormal
 ) {
@@ -571,6 +701,7 @@ static bool findSupportFaceNormal(
         createVector(0.0f, -0.05f, 0.0f),
         zeroDelta
     };
+    FaceHitPair hits[MAX_COLLECTED_HITS];
 
     for (int p = 0; p < 3; p++) {
         Vector sumNormal = blankVector();
@@ -586,28 +717,28 @@ static bool findSupportFaceNormal(
                 continue;
             }
 
-            for (int i = 0; i < obj->mesh.faceAmount; i++) {
-                for (int j = 0; j < staticMesh->faceAmount; j++) {
-                    if (facesCollideBetweenSteps(&obj->mesh, obj->mesh.faces[i], probeDeltas[p],
-                                               staticMesh, staticMesh->faces[j], zeroDelta)) {
-                        Face f = staticMesh->faces[j];
-                        if (!f.a || !f.b || !f.c) {
-                            continue;
-                        }
+            float statRad = worldRadii ? worldRadii[mIdx] : computeLocalMaxRadius(staticMesh);
+            int pairCount = collectCollidingFacePairsCached(
+                &obj->mesh, objRad, probeDeltas[p],
+                staticMesh, statRad, zeroDelta,
+                hits, MAX_COLLECTED_HITS, false
+            );
 
-                        Vector wb0 = transformPointLocalToWorld(*f.a, staticMesh);
-                        Vector wb1 = transformPointLocalToWorld(*f.b, staticMesh);
-                        Vector wb2 = transformPointLocalToWorld(*f.c, staticMesh);
-                        Vector n = getWorldFaceNormal(staticMesh, j, wb0, wb1, wb2);
-
-                        if (dot(n, n) > 0.5f) {
-                            Vector toObj = vecDiff(obj->position, wb0);
-                            if (dot(n, toObj) < 0.0f) {
-                                n = vecScale(n, -1.0f);
-                            }
-                            vectorAdd(&sumNormal, &n);
-                            hitCount++;
+            if (pairCount > 0) {
+                MeshTransformCache cacheB = buildMeshTransformCache(staticMesh);
+                for (int k = 0; k < pairCount; k++) {
+                    Vector n = getWorldFaceNormalCached(
+                        staticMesh, hits[k].idxB,
+                        hits[k].wb0, hits[k].wb1, hits[k].wb2,
+                        &cacheB
+                    );
+                    if (dot(n, n) > 0.5f) {
+                        Vector toObj = vecDiff(obj->position, hits[k].wb0);
+                        if (dot(n, toObj) < 0.0f) {
+                            n = vecScale(n, -1.0f);
                         }
+                        vectorAdd(&sumNormal, &n);
+                        hitCount++;
                     }
                 }
             }
@@ -634,6 +765,7 @@ static bool findObjectRestingFaceNormal(
         return false;
     }
 
+    MeshTransformCache cache = buildMeshTransformCache(mesh);
     Vector targetDir = vecScale(supportNormal, -1.0f);
     float bestScore = -1e30f;
     bool found = false;
@@ -644,11 +776,11 @@ static bool findObjectRestingFaceNormal(
             continue;
         }
 
-        Vector wa0 = transformPointLocalToWorld(*f.a, mesh);
-        Vector wa1 = transformPointLocalToWorld(*f.b, mesh);
-        Vector wa2 = transformPointLocalToWorld(*f.c, mesh);
+        Vector wa0 = transformPointCached(*f.a, &cache);
+        Vector wa1 = transformPointCached(*f.b, &cache);
+        Vector wa2 = transformPointCached(*f.c, &cache);
 
-        Vector n = getWorldFaceNormal(mesh, i, wa0, wa1, wa2);
+        Vector n = getWorldFaceNormalCached(mesh, i, wa0, wa1, wa2, &cache);
         if (dot(n, n) <= 0.5f) {
             continue;
         }
@@ -685,12 +817,14 @@ static bool findObjectRestingFaceNormal(
 static Vector computeRestingAlignedRotation(
     const World* world,
     uint32_t selfIdx,
-    const PhysicsObject* obj,
+    const PhysicsObject* obj, float objRad,
     Vector nextPos,
     Vector currentRot,
     Vector supportNormal,
     float f_dt,
     const Vector* stepDeltas,
+    const float* objRadii,
+    const float* worldRadii,
     const bool* isPhysicsWorldMesh
 ) {
     Vector objNormal;
@@ -709,8 +843,7 @@ static Vector computeRestingAlignedRotation(
     }
 
     Vector axis = cross(objNormal, targetNormal);
-    float axisLenSq = dot(axis, axis);
-    if (axisLenSq < 1e-8f) {
+    if (dot(axis, axis) < 1e-8f) {
         return currentRot;
     }
     normalizeVector(&axis);
@@ -729,7 +862,9 @@ static Vector computeRestingAlignedRotation(
         candidateRot.x += localAxisX * (stepAngle * scales[k]);
         candidateRot.z += localAxisZ * (stepAngle * scales[k]);
 
-        if (!rotationCausesCollision(world, selfIdx, obj, nextPos, candidateRot, stepDeltas, isPhysicsWorldMesh)) {
+        if (!rotationCausesCollision(
+                world, selfIdx, obj, objRad, nextPos, candidateRot,
+                stepDeltas, objRadii, worldRadii, isPhysicsWorldMesh)) {
             return candidateRot;
         }
     }
@@ -747,26 +882,36 @@ void calculatePhysics(World* world, double dt) {
 
     Vector* stepDeltas = (Vector*)calloc(count, sizeof(Vector));
     bool* hitStatic = (bool*)calloc(count, sizeof(bool));
+    float* objRadii = (float*)calloc(count, sizeof(float));
+    float* worldRadii = NULL;
     bool* isPhysicsWorldMesh = NULL;
+
     if (world->worldSize > 0) {
         isPhysicsWorldMesh = (bool*)calloc(world->worldSize, sizeof(bool));
+        worldRadii = (float*)calloc(world->worldSize, sizeof(float));
     }
 
-    if (!stepDeltas || !hitStatic || (world->worldSize > 0 && !isPhysicsWorldMesh)) {
+    if (!stepDeltas || !hitStatic || !objRadii ||
+        (world->worldSize > 0 && (!isPhysicsWorldMesh || !worldRadii))) {
         free(stepDeltas);
         free(hitStatic);
+        free(objRadii);
         free(isPhysicsWorldMesh);
+        free(worldRadii);
         return;
     }
 
-    // Sync local mesh with rendered mesh and integrate forces/gravity
+    for (uint32_t mIdx = 0; mIdx < world->worldSize; mIdx++) {
+        worldRadii[mIdx] = computeLocalMaxRadius(&world->meshes[mIdx]);
+    }
+
+    // Sync rendered meshes, cache bounding radii, and integrate Classic forces/gravity
     for (uint32_t i = 0; i < count; i++) {
         PhysicsObject* obj = &world->physicsObjects[i];
-        if (obj->type != Classic) {
-            continue;
-        }
+        obj->type = Classic;
 
         syncPhysicsMeshWithWorld(world, obj);
+        objRadii[i] = obj->hasMesh ? computeLocalMaxRadius(&obj->mesh) : 1.0f;
 
         if (obj->hasMesh && obj->meshHandle.slotIndex < world->pointerSize) {
             MeshPointer* slot = &world->meshPointers[obj->meshHandle.slotIndex];
@@ -785,26 +930,33 @@ void calculatePhysics(World* world, double dt) {
         stepDeltas[i] = vecScale(obj->velocity, f_dt);
     }
 
-    // Collide dynamic objects with each other
+    FaceHitPair hits[MAX_COLLECTED_HITS];
+
+    // Classic-vs-Classic collisions
     for (uint32_t i = 0; i < count; i++) {
-        if (world->physicsObjects[i].type != Classic || !world->physicsObjects[i].hasMesh) {
+        if (!world->physicsObjects[i].hasMesh) {
             continue;
         }
 
         for (uint32_t j = i + 1; j < count; j++) {
-            if (world->physicsObjects[j].type != Classic || !world->physicsObjects[j].hasMesh) {
+            if (!world->physicsObjects[j].hasMesh) {
                 continue;
             }
 
-            if (modelsCollideBetweenSteps(&world->physicsObjects[i].mesh, stepDeltas[i],
-                                         &world->physicsObjects[j].mesh, stepDeltas[j])) {
-                resolveDynamicPair(&world->physicsObjects[i], &world->physicsObjects[j], CLASSIC_RESTITUTION);
+            int hitCount = collectCollidingFacePairsCached(
+                &world->physicsObjects[i].mesh, objRadii[i], stepDeltas[i],
+                &world->physicsObjects[j].mesh, objRadii[j], stepDeltas[j],
+                hits, MAX_COLLECTED_HITS, false
+            );
 
-                Vector n = estimateMeshCollisionNormal(
-                    &world->physicsObjects[i].mesh, world->physicsObjects[i].position,
-                    &world->physicsObjects[j].mesh, world->physicsObjects[j].position,
-                    vecDiff(world->physicsObjects[i].velocity, world->physicsObjects[j].velocity)
+            if (hitCount > 0) {
+                Vector n = blankVector();
+                resolveClassicPair(
+                    &world->physicsObjects[i], objRadii[i],
+                    &world->physicsObjects[j], objRadii[j],
+                    hits, hitCount, CLASSIC_RESTITUTION, &n
                 );
+
                 if (dot(n, n) > 0.5f) {
                     stepDeltas[i] = projectOutNormal(stepDeltas[i], n);
                     stepDeltas[j] = projectOutNormal(stepDeltas[j], vecScale(n, -1.0f));
@@ -813,11 +965,11 @@ void calculatePhysics(World* world, double dt) {
         }
     }
 
-    // Collide dynamic objects with non-physics static meshes
+    // Classic-vs-static world mesh collisions
     Vector zeroDelta = blankVector();
     for (uint32_t i = 0; i < count; i++) {
         PhysicsObject* obj = &world->physicsObjects[i];
-        if (obj->type != Classic || !obj->hasMesh) {
+        if (!obj->hasMesh) {
             continue;
         }
 
@@ -831,15 +983,20 @@ void calculatePhysics(World* world, double dt) {
                 continue;
             }
 
-            if (modelsCollideBetweenSteps(&obj->mesh, stepDeltas[i], staticMesh, zeroDelta)) {
-                hitStatic[i] = true;
-                resolveDynamicAgainstStaticMesh(obj, staticMesh, CLASSIC_RESTITUTION);
+            int hitCount = collectCollidingFacePairsCached(
+                &obj->mesh, objRadii[i], stepDeltas[i],
+                staticMesh, worldRadii[mIdx], zeroDelta,
+                hits, MAX_COLLECTED_HITS, false
+            );
 
-                Vector n = estimateMeshCollisionNormal(
-                    &obj->mesh, obj->position,
-                    staticMesh, staticMesh->position,
-                    obj->velocity
+            if (hitCount > 0) {
+                hitStatic[i] = true;
+                Vector n = blankVector();
+                resolveClassicAgainstStaticMesh(
+                    obj, objRadii[i], staticMesh,
+                    hits, hitCount, CLASSIC_RESTITUTION, &n
                 );
+
                 if (dot(n, n) > 0.5f) {
                     stepDeltas[i] = projectOutNormal(stepDeltas[i], n);
                 }
@@ -847,36 +1004,39 @@ void calculatePhysics(World* world, double dt) {
         }
     }
 
-    // Apply translation, damped rotation, and settle tiny residual motion
+    // Integrate position/rotation, damp angular motion, and align resting contact
     float airAngDamping = powf(0.35f, f_dt);
     float staticAngDamping = powf(0.015f, f_dt);
 
     for (uint32_t i = 0; i < count; i++) {
         PhysicsObject* obj = &world->physicsObjects[i];
-        if (obj->type != Classic) {
-            continue;
-        }
+
+        bool hasLinearMotion = dot(stepDeltas[i], stepDeltas[i]) > 1e-10f || dot(obj->velocity, obj->velocity) > 1e-6f;
+        bool hasAngularMotion = dot(obj->rotationalVelocity, obj->rotationalVelocity) > 0.0f;
 
         Vector nextPos = obj->position;
         vectorAdd(&nextPos, &stepDeltas[i]);
 
-        // Catch resting contact even if stepDeltas[i] was projected down to zero or at rest
-        if (!hitStatic[i] && obj->hasMesh) {
-            hitStatic[i] = anyStaticCollisionBetweenSteps(world, &obj->mesh, stepDeltas[i], isPhysicsWorldMesh) ||
-                           anyStaticCollisionBetweenSteps(world, &obj->mesh, createVector(0.0f, -0.05f, 0.0f), isPhysicsWorldMesh);
+        if (!hitStatic[i] && obj->hasMesh && hasLinearMotion) {
+            hitStatic[i] = anyStaticCollisionBetweenSteps(world, &obj->mesh, objRadii[i], stepDeltas[i], worldRadii, isPhysicsWorldMesh) ||
+                           anyStaticCollisionBetweenSteps(world, &obj->mesh, objRadii[i], createVector(0.0f, -0.05f, 0.0f), worldRadii, isPhysicsWorldMesh);
         }
 
         Vector stepRot = vecScale(obj->rotationalVelocity, f_dt);
         Vector nextRot = obj->rotation;
         vectorAdd(&nextRot, &stepRot);
 
-        if (obj->hasMesh && (dot(stepRot, stepRot) > 0.0f)) {
-            if (rotationCausesCollision(world, i, obj, nextPos, nextRot, stepDeltas, isPhysicsWorldMesh)) {
+        if (obj->hasMesh && hasAngularMotion) {
+            if (rotationCausesCollision(
+                    world, i, obj, objRadii[i], nextPos, nextRot,
+                    stepDeltas, objRadii, worldRadii, isPhysicsWorldMesh)) {
                 Vector halfRot = obj->rotation;
                 Vector halfStep = vecScale(stepRot, 0.5f);
                 vectorAdd(&halfRot, &halfStep);
 
-                if (!rotationCausesCollision(world, i, obj, nextPos, halfRot, stepDeltas, isPhysicsWorldMesh)) {
+                if (!rotationCausesCollision(
+                        world, i, obj, objRadii[i], nextPos, halfRot,
+                        stepDeltas, objRadii, worldRadii, isPhysicsWorldMesh)) {
                     nextRot = halfRot;
                     obj->rotationalVelocity = vecScale(obj->rotationalVelocity, 0.5f);
                 } else {
@@ -897,13 +1057,12 @@ void calculatePhysics(World* world, double dt) {
             obj->velocity = blankVector();
         }
 
-        // Aggressively align resting face to support surface even when completely at rest
-        if (hitStatic[i] && obj->hasMesh) {
+        if (hitStatic[i] && obj->hasMesh && (hasAngularMotion || dot(obj->velocity, obj->velocity) > 0.0025f)) {
             Vector supportNormal;
-            if (findSupportFaceNormal(world, obj, stepDeltas[i], isPhysicsWorldMesh, &supportNormal)) {
+            if (findSupportFaceNormal(world, obj, objRadii[i], stepDeltas[i], worldRadii, isPhysicsWorldMesh, &supportNormal)) {
                 nextRot = computeRestingAlignedRotation(
-                    world, i, obj, nextPos, nextRot, supportNormal,
-                    f_dt, stepDeltas, isPhysicsWorldMesh
+                    world, i, obj, objRadii[i], nextPos, nextRot, supportNormal,
+                    f_dt, stepDeltas, objRadii, worldRadii, isPhysicsWorldMesh
                 );
             }
         }
@@ -917,5 +1076,7 @@ void calculatePhysics(World* world, double dt) {
 
     free(stepDeltas);
     free(hitStatic);
+    free(objRadii);
     free(isPhysicsWorldMesh);
+    free(worldRadii);
 }

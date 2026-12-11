@@ -2,25 +2,33 @@
 #include "vector.h"
 #include "face.h"
 
-Face createFace(Vector* a, Vector* b, Vector* c) {
-    Face f = { .a = a, .b = b, .c = c };
-    return f;
+static inline float vecDistSq(Vector p, Vector q) {
+    float dx = p.x - q.x;
+    float dy = p.y - q.y;
+    float dz = p.z - q.z;
+    return dx * dx + dy * dy + dz * dz;
 }
 
-// typedef struct {
-//     Vector* a;
-//     Vector* b;
-//     Vector* c;
-//     bool hasUVs;
-// } Face;
-// typedef struct {
-//     Vector* a;
-//     Vector* b;
-//     Vector* c;
-//     bool hasUVs;
-// } Face;
+static inline float maxEdgeLengthSq(Face f) {
+    float abSq = vecDistSq(*f.a, *f.b);
+    float bcSq = vecDistSq(*f.b, *f.c);
+    float caSq = vecDistSq(*f.c, *f.a);
 
-static void projectFaceOntoAxis(Face f, Vector axis, float *outMin, float *outMax) {
+    float maxSq = abSq;
+    if (bcSq > maxSq) maxSq = bcSq;
+    if (caSq > maxSq) maxSq = caSq;
+    return maxSq;
+}
+
+static inline Vector faceCentroid(Face f) {
+    return createVector(
+        (f.a->x + f.b->x + f.c->x) / 3.0f,
+        (f.a->y + f.b->y + f.c->y) / 3.0f,
+        (f.a->z + f.b->z + f.c->z) / 3.0f
+    );
+}
+
+static void projectFaceOntoAxis(Face f, Vector axis, float* outMin, float* outMax) {
     float p0 = dot(*f.a, axis);
     float p1 = dot(*f.b, axis);
     float p2 = dot(*f.c, axis);
@@ -49,84 +57,7 @@ static int overlapsOnAxis(Face a, Face b, Vector axis) {
     return (maxA >= minB) && (maxB >= minA);
 }
 
-static float maxEdgeLength(Face f) {
-    float ab = vectorMag(*f.a, *f.b);
-    float bc = vectorMag(*f.b, *f.c);
-    float ca = vectorMag(*f.c, *f.a);
-
-    float maxLen = ab;
-    if (bc > maxLen) maxLen = bc;
-    if (ca > maxLen) maxLen = ca;
-    return maxLen;
-}
-
-int facesMayCollide(Face a, Face b) {
-    if (!a.a || !a.b || !a.c || !b.a || !b.b || !b.c) {
-        return 0;
-    }
-
-    Vector centroidA = createVector(
-        (a.a->x + a.b->x + a.c->x) / 3.0f,
-        (a.a->y + a.b->y + a.c->y) / 3.0f,
-        (a.a->z + a.b->z + a.c->z) / 3.0f
-    );
-    Vector centroidB = createVector(
-        (b.a->x + b.b->x + b.c->x) / 3.0f,
-        (b.a->y + b.b->y + b.c->y) / 3.0f,
-        (b.a->z + b.b->z + b.c->z) / 3.0f
-    );
-
-    float radiusSum = maxEdgeLength(a) + maxEdgeLength(b);
-    if (vectorMag(centroidA, centroidB) > radiusSum) {
-        return 0;
-    }
-
-    return 1;
-}
-
-int facesCollided(Face a, Face b) {
-    if (!facesMayCollide(a, b)) {
-        return 0;
-    }
-
-    Vector ea[3];
-    ea[0] = *a.b; vectorSub(&ea[0], a.a);
-    ea[1] = *a.c; vectorSub(&ea[1], a.b);
-    ea[2] = *a.a; vectorSub(&ea[2], a.c);
-
-    Vector eb[3];
-    eb[0] = *b.b; vectorSub(&eb[0], b.a);
-    eb[1] = *b.c; vectorSub(&eb[1], b.b);
-    eb[2] = *b.a; vectorSub(&eb[2], b.c);
-
-    Vector n1 = cross(ea[0], ea[1]);
-    if (!overlapsOnAxis(a, b, n1)) return 0;
-
-    Vector n2 = cross(eb[0], eb[1]);
-    if (!overlapsOnAxis(a, b, n2)) return 0;
-
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) {
-            Vector axis = cross(ea[i], eb[j]);
-            if (!overlapsOnAxis(a, b, axis)) return 0;
-        }
-    }
-
-    return 1;
-}
-
-float triMaxEdgeLength(Vector p0, Vector p1, Vector p2) {
-    float e0 = vectorMag(p0, p1);
-    float e1 = vectorMag(p1, p2);
-    float e2 = vectorMag(p2, p0);
-
-    float maxLen = e0;
-    if (e1 > maxLen) maxLen = e1;
-    if (e2 > maxLen) maxLen = e2;
-    return maxLen;
-}
-
-static void projectSweptFaceOntoAxis(Face f, Vector delta, Vector axis, float *outMin, float *outMax) {
+static void projectSweptFaceOntoAxis(Face f, Vector delta, Vector axis, float* outMin, float* outMax) {
     Vector v0 = *f.a;
     Vector v1 = *f.b;
     Vector v2 = *f.c;
@@ -163,45 +94,105 @@ static int overlapsSweptOnAxis(Face a, Vector deltaA, Face b, Vector deltaB, Vec
     return (maxA >= minB) && (maxB >= minA);
 }
 
+Face createFace(Vector* a, Vector* b, Vector* c) {
+    Face f = { .a = a, .b = b, .c = c, .hasUVs = false };
+    return f;
+}
+
+float triMaxEdgeLength(Vector p0, Vector p1, Vector p2) {
+    float e0Sq = vecDistSq(p0, p1);
+    float e1Sq = vecDistSq(p1, p2);
+    float e2Sq = vecDistSq(p2, p0);
+
+    float maxSq = e0Sq;
+    if (e1Sq > maxSq) maxSq = e1Sq;
+    if (e2Sq > maxSq) maxSq = e2Sq;
+    return sqrtf(maxSq);
+}
+
+int facesMayCollide(Face a, Face b) {
+    if (!a.a || !a.b || !a.c || !b.a || !b.b || !b.c) {
+        return 0;
+    }
+
+    Vector ca = faceCentroid(a);
+    Vector cb = faceCentroid(b);
+
+    // Conservative bound using max edge length of each triangle
+    float maxEdgeA = sqrtf(maxEdgeLengthSq(a));
+    float maxEdgeB = sqrtf(maxEdgeLengthSq(b));
+    float radiusSum = maxEdgeA + maxEdgeB;
+
+    return vecDistSq(ca, cb) <= (radiusSum * radiusSum);
+}
+
+int facesCollided(Face a, Face b) {
+    if (!facesMayCollide(a, b)) {
+        return 0;
+    }
+
+    Vector ea[3] = {
+        createVector(a.b->x - a.a->x, a.b->y - a.a->y, a.b->z - a.a->z),
+        createVector(a.c->x - a.b->x, a.c->y - a.b->y, a.c->z - a.b->z),
+        createVector(a.a->x - a.c->x, a.a->y - a.c->y, a.a->z - a.c->z)
+    };
+
+    Vector eb[3] = {
+        createVector(b.b->x - b.a->x, b.b->y - b.a->y, b.b->z - b.a->z),
+        createVector(b.c->x - b.b->x, b.c->y - b.b->y, b.c->z - b.b->z),
+        createVector(b.a->x - b.c->x, b.a->y - b.c->y, b.a->z - b.c->z)
+    };
+
+    if (!overlapsOnAxis(a, b, cross(ea[0], ea[1]))) return 0;
+    if (!overlapsOnAxis(a, b, cross(eb[0], eb[1]))) return 0;
+
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            if (!overlapsOnAxis(a, b, cross(ea[i], eb[j]))) {
+                return 0;
+            }
+        }
+    }
+
+    return 1;
+}
+
 int facesCollidedSwept(Face a, Vector deltaA, Face b, Vector deltaB) {
     if (!a.a || !a.b || !a.c || !b.a || !b.b || !b.c) {
         return 0;
     }
 
-    // Broad-phase check accounting for movement distance
-    Vector centroidA = createVector(
-        (a.a->x + a.b->x + a.c->x) / 3.0f + deltaA.x * 0.5f,
-        (a.a->y + a.b->y + a.c->y) / 3.0f + deltaA.y * 0.5f,
-        (a.a->z + a.b->z + a.c->z) / 3.0f + deltaA.z * 0.5f
-    );
-    Vector centroidB = createVector(
-        (b.a->x + b.b->x + b.c->x) / 3.0f + deltaB.x * 0.5f,
-        (b.a->y + b.b->y + b.c->y) / 3.0f + deltaB.y * 0.5f,
-        (b.a->z + b.b->z + b.c->z) / 3.0f + deltaB.z * 0.5f
-    );
+    Vector ca = faceCentroid(a);
+    Vector cb = faceCentroid(b);
 
+    Vector midA = createVector(ca.x + deltaA.x * 0.5f, ca.y + deltaA.y * 0.5f, ca.z + deltaA.z * 0.5f);
+    Vector midB = createVector(cb.x + deltaB.x * 0.5f, cb.y + deltaB.y * 0.5f, cb.z + deltaB.z * 0.5f);
+
+    float edgeA = sqrtf(maxEdgeLengthSq(a));
+    float edgeB = sqrtf(maxEdgeLengthSq(b));
     float moveRadiusA = 0.5f * sqrtf(dot(deltaA, deltaA));
     float moveRadiusB = 0.5f * sqrtf(dot(deltaB, deltaB));
-    float maxDist = maxEdgeLength(a) + moveRadiusA + maxEdgeLength(b) + moveRadiusB;
-    if (vectorMag(centroidA, centroidB) > maxDist) {
+
+    float maxDist = edgeA + moveRadiusA + edgeB + moveRadiusB;
+    if (vecDistSq(midA, midB) > (maxDist * maxDist)) {
         return 0;
     }
 
-    Vector ea[3];
-    ea[0] = *a.b; vectorSub(&ea[0], a.a);
-    ea[1] = *a.c; vectorSub(&ea[1], a.b);
-    ea[2] = *a.a; vectorSub(&ea[2], a.c);
+    Vector ea[3] = {
+        createVector(a.b->x - a.a->x, a.b->y - a.a->y, a.b->z - a.a->z),
+        createVector(a.c->x - a.b->x, a.c->y - a.b->y, a.c->z - a.b->z),
+        createVector(a.a->x - a.c->x, a.a->y - a.c->y, a.a->z - a.c->z)
+    };
 
-    Vector eb[3];
-    eb[0] = *b.b; vectorSub(&eb[0], b.a);
-    eb[1] = *b.c; vectorSub(&eb[1], b.b);
-    eb[2] = *b.a; vectorSub(&eb[2], b.c);
+    Vector eb[3] = {
+        createVector(b.b->x - b.a->x, b.b->y - b.a->y, b.b->z - b.a->z),
+        createVector(b.c->x - b.b->x, b.c->y - b.b->y, b.c->z - b.b->z),
+        createVector(b.a->x - b.c->x, b.a->y - b.c->y, b.a->z - b.c->z)
+    };
 
-    // Face normals
     if (!overlapsSweptOnAxis(a, deltaA, b, deltaB, cross(ea[0], ea[1]))) return 0;
     if (!overlapsSweptOnAxis(a, deltaA, b, deltaB, cross(eb[0], eb[1]))) return 0;
 
-    // Edge-edge axes and relative-motion axes
     Vector relMove = createVector(deltaB.x - deltaA.x, deltaB.y - deltaA.y, deltaB.z - deltaA.z);
 
     for (int i = 0; i < 3; i++) {
@@ -209,7 +200,9 @@ int facesCollidedSwept(Face a, Vector deltaA, Face b, Vector deltaB) {
         if (!overlapsSweptOnAxis(a, deltaA, b, deltaB, cross(eb[i], relMove))) return 0;
 
         for (int j = 0; j < 3; j++) {
-            if (!overlapsSweptOnAxis(a, deltaA, b, deltaB, cross(ea[i], eb[j]))) return 0;
+            if (!overlapsSweptOnAxis(a, deltaA, b, deltaB, cross(ea[i], eb[j]))) {
+                return 0;
+            }
         }
     }
 
@@ -229,11 +222,12 @@ Vector computeFaceNormal(Face f) {
     float ny = uz * vx - ux * vz;
     float nz = ux * vy - uy * vx;
 
-    float len = sqrtf(nx * nx + ny * ny + nz * nz);
-    if (len > 1e-6f) {
-        nx /= len;
-        ny /= len;
-        nz /= len;
+    float lenSq = nx * nx + ny * ny + nz * nz;
+    if (lenSq > 1e-12f) {
+        float invLen = 1.0f / sqrtf(lenSq);
+        nx *= invLen;
+        ny *= invLen;
+        nz *= invLen;
     }
 
     return createVector(nx, ny, nz);

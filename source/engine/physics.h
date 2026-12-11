@@ -10,10 +10,7 @@
 #define CLASSIC_GRAVITY 20.81f
 
 enum PhysicsType {
-    Classic, // Just a regular object
-    Gravity, // Gravity field. Don't need a mesh for this.
-    Repulse, // Backward gravity. Or just use gravity with a negative number IDC.
-    Treadmill, // Just calculates force on other objects. No force applied to self.
+    Classic
 };
 
 typedef struct PhysicsObject {
@@ -35,28 +32,19 @@ typedef struct {
 } PlayerPhysicsRig;
 
 Vector transformPointLocalToWorld(Vector p, const Mesh* mesh);
+
 bool facesCollideBetweenSteps(
     const Mesh* meshA, Face faceA, Vector deltaA,
     const Mesh* meshB, Face faceB, Vector deltaB
 );
+
 bool modelsCollideBetweenSteps(
     const Mesh* meshA, Vector deltaA,
     const Mesh* meshB, Vector deltaB
 );
+
 PhysicsObject createPhysicsObject(World* world, MeshHandle meshHandle, enum PhysicsType type, float mass);
 int addPhysicsObjectToWorld(World* world, PhysicsObject* obj);
 void calculatePhysics(World* world, double dt);
-
-Vector transformPointLocalToWorld(Vector p, const Mesh* mesh);
-
-bool facesCollideBetweenSteps(
-    const Mesh* meshA, Face faceA, Vector deltaA,
-    const Mesh* meshB, Face faceB, Vector deltaB
-);
-
-bool modelsCollideBetweenSteps(
-    const Mesh* meshA, Vector deltaA,
-    const Mesh* meshB, Vector deltaB
-);
 
 #endif
