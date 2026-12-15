@@ -150,8 +150,9 @@ static inline Vector transformPointCached(Vector p, const MeshTransformCache* c)
 }
 
 static Aabb3 computeSweptMeshAabb(const Mesh* mesh, float rad, Vector delta) {
+    const float margin = 0.05f;
     float scale = (mesh && mesh->scale != 0.0f) ? mesh->scale : 1.0f;
-    float r = rad * scale;
+    float r = (rad * scale) + margin;
     Vector pos = mesh ? mesh->position : blankVector();
 
     float minX = pos.x - r;

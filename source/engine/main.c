@@ -2,7 +2,7 @@
  * @file main.c
  * @author Wen Xin Gao (gaowenxin2007@gmail.com)
  * @brief
- * @version 0.2
+ * @version 2
  * @date 2026-11-26
  */
 
@@ -66,16 +66,154 @@ static bool tryMoveAxis(
     return false;
 }
 
-static bool meshWithinMoveReach(const Mesh* m, Vector pos, Vector delta, float reachRadius) {
-    if (!m || !m->collision || !m->faces || m->faceAmount <= 0) {
-        return false;
+static Vector closestPointOnTriangle(Vector p, Vector a, Vector b, Vector c) {
+    Vector ab = createVector(b.x - a.x, b.y - a.y, b.z - a.z);
+    Vector ac = createVector(c.x - a.x, c.y - a.y, c.z - a.z);
+    Vector ap = createVector(p.x - a.x, p.y - a.y, p.z - a.z);
+
+    float d1 = dot(ab, ap);
+    float d2 = dot(ac, ap);
+    if (d1 <= 0.0f && d2 <= 0.0f) return a;
+
+    Vector bp = createVector(p.x - b.x, p.y - b.y, p.z - b.z);
+    float d3 = dot(ab, bp);
+    float d4 = dot(ac, bp);
+    if (d3 >= 0.0f && d4 <= d3) return b;
+
+    float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+        float v = d1 / (d1 - d3);
+        return createVector(a.x + ab.x * v, a.y + ab.y * v, a.z + ab.z * v);
     }
-    float dx = m->position.x - (pos.x + delta.x * 0.5f);
-    float dy = m->position.y - (pos.y + delta.y * 0.5f);
-    float dz = m->position.z - (pos.z + delta.z * 0.5f);
-    float moveRad = 0.5f * sqrtf(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
-    float r = reachRadius + moveRad + 8.0f; // generous margin for large/offset meshes like fences
-    return (dx * dx + dy * dy + dz * dz) <= (r * r);
+
+    Vector cp = createVector(p.x - c.x, p.y - c.y, p.z - c.z);
+    float d5 = dot(ab, cp);
+    float d6 = dot(ac, cp);
+    if (d6 >= 0.0f && d5 <= d6) return c;
+
+    float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+        float w = d2 / (d2 - d6);
+        return createVector(a.x + ac.x * w, a.y + ac.y * w, a.z + ac.z * w);
+    }
+
+    float va = d3 * d6 - d5 * d4;
+    if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
+        float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return createVector(b.x + (c.x - b.x) * w, b.y + (c.y - b.y) * w, b.z + (c.z - b.z) * w);
+    }
+
+    float denom = 1.0f / (va + vb + vc);
+    float v = vb * denom;
+    float w = vc * denom;
+    return createVector(
+        a.x + ab.x * v + ac.x * w,
+        a.y + ab.y * v + ac.y * w,
+        a.z + ab.z * v + ac.z * w
+    );
+}
+
+static bool capsuleOverlapsTriangle(Vector capBase, Vector capTip, float radius, Vector a, Vector b, Vector c) {
+    const int samples = 5;
+    float rSq = radius * radius;
+    for (int s = 0; s < samples; s++) {
+        float t = (float)s / (float)(samples - 1);
+        Vector center = createVector(
+            capBase.x + (capTip.x - capBase.x) * t,
+            capBase.y + (capTip.y - capBase.y) * t,
+            capBase.z + (capTip.z - capBase.z) * t
+        );
+        Vector closest = closestPointOnTriangle(center, a, b, c);
+        float dx = center.x - closest.x;
+        float dy = center.y - closest.y;
+        float dz = center.z - closest.z;
+        if ((dx * dx + dy * dy + dz * dz) < rSq) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool capsuleBlockedAtStep(
+    World* world,
+    Mesh* playerMesh,
+    Vector pos,
+    float deltaX,
+    float deltaZ
+) {
+    const float radius = 0.45f;
+    const float stepClearance = 0.35f;
+    const float height = 1.75f;
+
+    Vector nextBase = createVector(pos.x + deltaX, pos.y + stepClearance, pos.z + deltaZ);
+    Vector nextTip  = createVector(pos.x + deltaX, pos.y + height - radius, pos.z + deltaZ);
+
+    float pMinX = nextBase.x - radius, pMaxX = nextBase.x + radius;
+    float pMinY = nextBase.y - radius, pMaxY = nextTip.y + radius;
+    float pMinZ = nextBase.z - radius, pMaxZ = nextBase.z + radius;
+
+    for (uint32_t m = 0; m < world->worldSize; m++) {
+        Mesh* candidate = &world->meshes[m];
+        if (candidate == playerMesh || !candidate->collision || !candidate->faces) {
+            continue;
+        }
+
+        float s = (candidate->scale != 0.0f) ? candidate->scale : 1.0f;
+        float cx = cosf(candidate->rotation.x), sx = sinf(candidate->rotation.x);
+        float cy = cosf(candidate->rotation.y), sy = sinf(candidate->rotation.y);
+        float cz = cosf(candidate->rotation.z), sz = sinf(candidate->rotation.z);
+
+        for (int i = 0; i < candidate->faceAmount; i++) {
+            Face f = candidate->faces[i];
+            if (!f.a || !f.b || !f.c) continue;
+
+            Vector pts[3] = { *f.a, *f.b, *f.c };
+            Vector w[3];
+            for (int k = 0; k < 3; k++) {
+                float x = pts[k].x * s, y = pts[k].y * s, z = pts[k].z * s;
+                float y1 = y * cx - z * sx, z1 = y * sx + z * cx;
+                float x2 = x * cy + z1 * sy, z2 = -x * sy + z1 * cy;
+                w[k] = createVector(
+                    x2 * cz - y1 * sz + candidate->position.x,
+                    x2 * sz + y1 * cz + candidate->position.y,
+                    z2 + candidate->position.z
+                );
+            }
+
+            float tMinX = fminf(w[0].x, fminf(w[1].x, w[2].x));
+            float tMaxX = fmaxf(w[0].x, fmaxf(w[1].x, w[2].x));
+            if (tMaxX < pMinX || tMinX > pMaxX) continue;
+
+            float tMinZ = fminf(w[0].z, fminf(w[1].z, w[2].z));
+            float tMaxZ = fmaxf(w[0].z, fmaxf(w[1].z, w[2].z));
+            if (tMaxZ < pMinZ || tMinZ > pMaxZ) continue;
+
+            float tMinY = fminf(w[0].y, fminf(w[1].y, w[2].y));
+            float tMaxY = fmaxf(w[0].y, fmaxf(w[1].y, w[2].y));
+            if (tMaxY < pMinY || tMinY > pMaxY) continue;
+
+            if (capsuleOverlapsTriangle(nextBase, nextTip, radius, w[0], w[1], w[2])) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+static void stepMoveXZ(World* world, Mesh* playerMesh, Vector* pos, float dx, float dz) {
+    if ((dx * dx + dz * dz) <= 1e-12f) {
+        return;
+    }
+
+    if (!capsuleBlockedAtStep(world, playerMesh, *pos, dx, dz)) {
+        pos->x += dx;
+        pos->z += dz;
+        return;
+    }
+
+    tryMoveAxis(world, playerMesh, pos, dx, 0.0f);
+    tryMoveAxis(world, playerMesh, pos, 0.0f, dz);
 }
 
 void plrCollisionCheck(World* world, Body* player, float totalDist, Vector moveXZ) {
@@ -85,40 +223,24 @@ void plrCollisionCheck(World* world, Body* player, float totalDist, Vector moveX
 
     Mesh* playerMesh = player->model;
     Vector origMeshPos = playerMesh->position;
-    playerMesh->position = player->position;
+    Vector curPos = player->position;
 
-    bool blockedFull = false;
-    for (uint32_t m = 0; m < world->worldSize; m++) {
-        Mesh* candidate = &world->meshes[m];
-        if (candidate == playerMesh || !candidate->collision) {
-            continue;
-        }
-        if (!meshWithinMoveReach(candidate, player->position, moveXZ, 2.0f)) {
-            continue;
-        }
-        if (modelsCollideBetweenSteps(playerMesh, moveXZ, candidate, blankVector())) {
-            blockedFull = true;
-            break;
-        }
+    const float maxSubStep = 0.25f;
+    int steps = (int)ceilf(totalDist / maxSubStep);
+    if (steps < 1) steps = 1;
+    if (steps > 16) steps = 16;
+
+    float subX = moveXZ.x / (float)steps;
+    float subZ = moveXZ.z / (float)steps;
+
+    for (int s = 0; s < steps; s++) {
+        stepMoveXZ(world, playerMesh, &curPos, subX, subZ);
     }
 
-    if (!blockedFull) {
-        player->position.x += moveXZ.x;
-        player->position.z += moveXZ.z;
-        playerMesh->position = origMeshPos;
-        return;
-    }
-
-    // Fallback: try X and Z separately only when combined movement hits
-    Vector nextPos = player->position;
-    tryMoveAxis(world, playerMesh, &nextPos, moveXZ.x, 0.0f);
-    tryMoveAxis(world, playerMesh, &nextPos, 0.0f, moveXZ.z);
-
-    player->position.x = nextPos.x;
-    player->position.z = nextPos.z;
+    player->position.x = curPos.x;
+    player->position.z = curPos.z;
     playerMesh->position = origMeshPos;
 }
-
 
 static MeshHandle spawnPhysicsCube(World* world, AssetManager* assetManager, Vector spawnPos, float mass) {
     MeshHandle invalid = { UINT32_MAX, 0 };
