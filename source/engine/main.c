@@ -66,6 +66,18 @@ static bool tryMoveAxis(
     return false;
 }
 
+static bool meshWithinMoveReach(const Mesh* m, Vector pos, Vector delta, float reachRadius) {
+    if (!m || !m->collision || !m->faces || m->faceAmount <= 0) {
+        return false;
+    }
+    float dx = m->position.x - (pos.x + delta.x * 0.5f);
+    float dy = m->position.y - (pos.y + delta.y * 0.5f);
+    float dz = m->position.z - (pos.z + delta.z * 0.5f);
+    float moveRad = 0.5f * sqrtf(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
+    float r = reachRadius + moveRad + 8.0f; // generous margin for large/offset meshes like fences
+    return (dx * dx + dy * dy + dz * dz) <= (r * r);
+}
+
 void plrCollisionCheck(World* world, Body* player, float totalDist, Vector moveXZ) {
     if (!world || !player || !player->model || totalDist <= 0.0001f) {
         return;
@@ -73,8 +85,32 @@ void plrCollisionCheck(World* world, Body* player, float totalDist, Vector moveX
 
     Mesh* playerMesh = player->model;
     Vector origMeshPos = playerMesh->position;
-    Vector nextPos = player->position;
+    playerMesh->position = player->position;
 
+    bool blockedFull = false;
+    for (uint32_t m = 0; m < world->worldSize; m++) {
+        Mesh* candidate = &world->meshes[m];
+        if (candidate == playerMesh || !candidate->collision) {
+            continue;
+        }
+        if (!meshWithinMoveReach(candidate, player->position, moveXZ, 2.0f)) {
+            continue;
+        }
+        if (modelsCollideBetweenSteps(playerMesh, moveXZ, candidate, blankVector())) {
+            blockedFull = true;
+            break;
+        }
+    }
+
+    if (!blockedFull) {
+        player->position.x += moveXZ.x;
+        player->position.z += moveXZ.z;
+        playerMesh->position = origMeshPos;
+        return;
+    }
+
+    // Fallback: try X and Z separately only when combined movement hits
+    Vector nextPos = player->position;
     tryMoveAxis(world, playerMesh, &nextPos, moveXZ.x, 0.0f);
     tryMoveAxis(world, playerMesh, &nextPos, 0.0f, moveXZ.z);
 
@@ -82,6 +118,7 @@ void plrCollisionCheck(World* world, Body* player, float totalDist, Vector moveX
     player->position.z = nextPos.z;
     playerMesh->position = origMeshPos;
 }
+
 
 static MeshHandle spawnPhysicsCube(World* world, AssetManager* assetManager, Vector spawnPos, float mass) {
     MeshHandle invalid = { UINT32_MAX, 0 };

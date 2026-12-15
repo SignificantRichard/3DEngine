@@ -10,14 +10,13 @@
 #define CLASSIC_GRAVITY 20.81f
 
 enum PhysicsType {
-    Classic, // Just a regular object
-    Gravity, // Gravity field. Don't need a mesh for this.
-    Repulse, // Backward gravity. Or just use gravity with a negative number IDC.
-    Treadmill, // Just calculates force on other objects. No force applied to self.
+    Classic
 };
 
 typedef struct PhysicsObject {
-    Mesh mesh;              // Local mirror used for collision & transform state
+    Mesh mesh;              // Local mirror used for rendering / sync
+    Mesh collisionMesh;     // Lightweight low-poly collision proxy
+    bool hasCollisionHull;
     MeshHandle meshHandle;  // Handle to the corresponding Mesh in World
     bool hasMesh;
     Vector netForce;
@@ -29,34 +28,27 @@ typedef struct PhysicsObject {
     enum PhysicsType type;
 } PhysicsObject;
 
+
 typedef struct {
     PhysicsObject bodyPhys;
     int worldPhysIndex;
 } PlayerPhysicsRig;
 
 Vector transformPointLocalToWorld(Vector p, const Mesh* mesh);
+
 bool facesCollideBetweenSteps(
     const Mesh* meshA, Face faceA, Vector deltaA,
     const Mesh* meshB, Face faceB, Vector deltaB
 );
+
 bool modelsCollideBetweenSteps(
     const Mesh* meshA, Vector deltaA,
     const Mesh* meshB, Vector deltaB
 );
+
 PhysicsObject createPhysicsObject(World* world, MeshHandle meshHandle, enum PhysicsType type, float mass);
 int addPhysicsObjectToWorld(World* world, PhysicsObject* obj);
 void calculatePhysics(World* world, double dt);
-
-Vector transformPointLocalToWorld(Vector p, const Mesh* mesh);
-
-bool facesCollideBetweenSteps(
-    const Mesh* meshA, Face faceA, Vector deltaA,
-    const Mesh* meshB, Face faceB, Vector deltaB
-);
-
-bool modelsCollideBetweenSteps(
-    const Mesh* meshA, Vector deltaA,
-    const Mesh* meshB, Vector deltaB
-);
+void cleanupPhysicsScratch(void);
 
 #endif
