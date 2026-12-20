@@ -7,6 +7,7 @@
 #include "vector.h"
 #include "world.h"
 #include "physics.h"
+#include "mesh_extended.h"
 
 #define CLASSIC_RESTITUTION 0.5f
 #define CLASSIC_DYNAMIC_FRICTION 0.35f
@@ -149,7 +150,7 @@ static inline Vector transformPointCached(Vector p, const MeshTransformCache* c)
     );
 }
 
-static Aabb3 computeSweptMeshAabb(const Mesh* mesh, float rad, Vector delta) {
+static inline Aabb3 computeSweptMeshAabb(const Mesh* mesh, float rad, Vector delta) {
     const float margin = 0.05f;
     float scale = (mesh && mesh->scale != 0.0f) ? mesh->scale : 1.0f;
     float r = (rad * scale) + margin;
@@ -1291,4 +1292,39 @@ void calculatePhysics(World* world, double dt) {
         obj->netForce = blankVector();
         syncPhysicsMeshWithWorld(world, obj);
     }
+}
+
+MeshHandle spawnPhysicsCube(World* world, AssetManager* assetManager, Vector spawnPos, float mass) {
+    MeshHandle invalid = { UINT32_MAX, 0 };
+    if (!world || !assetManager) {
+        return invalid;
+    }
+
+    int cubeMeshIdx = loadAndAddModel(world, assetManager, "./source/res/models/cube.mdl");
+    if (cubeMeshIdx < 0 || (uint32_t)cubeMeshIdx >= world->pointerSize) {
+        return invalid;
+    }
+
+    MeshHandle cubeHandle = {
+        .slotIndex = (uint32_t)cubeMeshIdx,
+        .generation = world->meshPointers[cubeMeshIdx].generation
+    };
+
+    Mesh* cubeWorldMesh = getMeshFromWorld(world, cubeHandle);
+    if (cubeWorldMesh) {
+        rescaleMesh(cubeWorldMesh, 10.0f);
+        buildMeshGpuVertices(cubeWorldMesh);
+        cubeWorldMesh->position = spawnPos;
+        cubeWorldMesh->collision = 1;
+    }
+
+    PhysicsObject cubePhys = createPhysicsObject(world, cubeHandle, Classic, mass);
+    cubePhys.position = spawnPos;
+    cubePhys.rotation = createVector(45.f, 0.f, 0.f);
+    cubePhys.mass = 0.1f;
+    if (addPhysicsObjectToWorld(world, &cubePhys) < 0) {
+        return invalid;
+    }
+
+    return cubeHandle;
 }

@@ -10,11 +10,6 @@ c2.pos=0,0,-30
 c2.collide=1
 c2.siz=10
 
-load fence=c3
-c3.pos=0,-20,-30
-c3.collide=1
-c3.siz=20
-
 comment
 
 this section is ignored until I say it

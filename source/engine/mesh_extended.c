@@ -29,16 +29,19 @@ int addClonedModelShallow(World* world, Mesh mesh) {
  * @return Mesh 
  */
 Mesh cloneMeshDeep(const Mesh* src) {
-    Mesh copy = *src;
-    copy.vectors = NULL;
-    copy.faces = NULL;
-    copy.texture = NULL;
-
+    Mesh copy = {0};
+    
     if (src == NULL) {
         copy.faceAmount = 0;
         copy.vectorAmount = 0;
         return copy;
     }
+    
+    copy = *src;
+    copy.vectors = NULL;
+    copy.faces = NULL;
+    copy.texture = NULL;
+
 
     if (src->vectorAmount > 0 && src->vectors != NULL) {
         copy.vectors = malloc(sizeof(Vector) * (size_t)src->vectorAmount);

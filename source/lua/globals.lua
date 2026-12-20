@@ -32,9 +32,16 @@ function Vector(x, y, z) end
 ---@field worldSize integer
 ---@field drawOrder integer[]
 ---@field character Body
+---@field rescaleMesh function
+---@field setMeshCollision function
+---@field setMeshTexture function
+---@field setMeshRotation function
+---@field setMeshPosition function
+---@field getMeshPosition function
 
 ---@type World
 world = world
+World = World
 
 ---Called automatically when polling input
 ---@param inputTable table

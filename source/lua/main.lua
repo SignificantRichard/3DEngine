@@ -1,4 +1,12 @@
 require("./source/lua/rchlib")
+require("./source/lua/definitions")
+
+local coyoteTimer = 0
+local coyoteTimerLimit = 30 * 16 --frames * ms
+
+local runSpeed = 3
+local walkSpeed = 1
+local jumpPower = 30
 
 function OnCreate()
     LoadLevel("./source/res/level/level1.lvl", assetManager)
@@ -7,7 +15,11 @@ function OnCreate()
 end
 
 function Preframe(dt)
-    
+    if world.character.touchingGround then
+        coyoteTimer = 0
+    else
+        coyoteTimer = coyoteTimer + dt
+    end
 end
 
 function OnFrame(dt)
@@ -40,19 +52,20 @@ function OnInput(inputTable, dt, mouseDelta, controllerButtons, leftTrigger, rig
         world.character.movementDirection.x = 1
     end
 
-    if IsKeyHeld(Keycode.KEYCODE_SPACE, inputTable) and world.character.touchingGround then
-        world.character.velocity.y = 30
+    if IsKeyHeld(Keycode.KEYCODE_SPACE, inputTable) and coyoteTimer < coyoteTimerLimit then
+        world.character.velocity.y = jumpPower
+        coyoteTimer = coyoteTimerLimit
     end
 
-    if IsKeyHeld(Keycode.KEYCODE_LSHIFT, inputTable) and world.character.touchingGround then
-        world.character.speed = 3
+    if IsKeyHeld(Keycode.KEYCODE_LSHIFT, inputTable) and (world.character.touchingGround or world.character.speed == 3) then
+        world.character.speed = runSpeed
     else
-        world.character.speed = 1
+        world.character.speed = walkSpeed
     end
 
     if IsKeyHeld(Keycode.KEYCODE_LCTRL, inputTable) then
         world.character.hipHeight = 5
-    else
+    elseif Raycast(world.character.position, Vector(0, 6, 0), world).hit == false then
         world.character.hipHeight = 10
     end
 

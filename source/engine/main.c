@@ -242,41 +242,6 @@ void plrCollisionCheck(World* world, Body* player, float totalDist, Vector moveX
     playerMesh->position = origMeshPos;
 }
 
-static MeshHandle spawnPhysicsCube(World* world, AssetManager* assetManager, Vector spawnPos, float mass) {
-    MeshHandle invalid = { UINT32_MAX, 0 };
-    if (!world || !assetManager) {
-        return invalid;
-    }
-
-    int cubeMeshIdx = loadAndAddModel(world, assetManager, "./source/res/models/cube.mdl");
-    if (cubeMeshIdx < 0 || (uint32_t)cubeMeshIdx >= world->pointerSize) {
-        return invalid;
-    }
-
-    MeshHandle cubeHandle = {
-        .slotIndex = (uint32_t)cubeMeshIdx,
-        .generation = world->meshPointers[cubeMeshIdx].generation
-    };
-
-    Mesh* cubeWorldMesh = getMeshFromWorld(world, cubeHandle);
-    if (cubeWorldMesh) {
-        rescaleMesh(cubeWorldMesh, 10.0f);
-        buildMeshGpuVertices(cubeWorldMesh);
-        cubeWorldMesh->position = spawnPos;
-        cubeWorldMesh->collision = 1;
-    }
-
-    PhysicsObject cubePhys = createPhysicsObject(world, cubeHandle, Classic, mass);
-    cubePhys.position = spawnPos;
-    cubePhys.rotation = createVector(45.f, 0.f, 0.f);
-    cubePhys.mass = 0.1f;
-    if (addPhysicsObjectToWorld(world, &cubePhys) < 0) {
-        return invalid;
-    }
-
-    return cubeHandle;
-}
-
 void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* gpuRenderer, UiRenderer* uiRenderer) {
     SDL_Gamepad* gamepad = NULL;
 
@@ -298,9 +263,6 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
         playerMeshHandle.generation = world->meshPointers[playerMeshHandle.slotIndex].generation;
         player.model = getMeshFromWorld(world, playerMeshHandle);
     }
-
-    // TEST
-    spawnPhysicsCube(world, assetManager, createVector(0.0f, 100.0f, 0.0f), 1.0f);
 
     player.model = getMeshFromWorld(world, playerMeshHandle);
 
@@ -528,13 +490,13 @@ int main(int argc, char* argv[]) {
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_Log("Couldn't initialize SDL: %s", SDL_GetError());
-        return 1;
+        return 9;
     }
 
     if (!TTF_Init()) {
         printf("SDL TTF FAILED\n");
         SDL_Quit();
-        return 1;
+        return 7;
     }
 
     SDL_Window* window = SDL_CreateWindow("Engine", INTERNAL_WIDTH, INTERNAL_HEIGHT, 0);
@@ -546,22 +508,32 @@ int main(int argc, char* argv[]) {
     }
 
     Renderer gpuRenderer;
-    if (!initRenderer(&gpuRenderer, window, "./source/res/shaders/mesh.vert.spv", "./source/res/shaders/mesh.frag.spv")) {
+    if (!initRenderer(
+        &gpuRenderer,
+        window,
+        "./source/res/shaders/mesh.vert.spv",
+        "./source/res/shaders/mesh.frag.spv",
+        "./source/res/shaders/shadow.vert.spv",
+        "./source/res/shaders/shadow.frag.spv"
+    )) {
         SDL_DestroyWindow(window);
         TTF_Quit();
         SDL_Quit();
-        return 1;
+        return 2;
     }
 
     UiRenderer uiRenderer;
-    if (!initUiRenderer(&uiRenderer, &gpuRenderer, "./source/res/shaders/ui.vert.spv", "./source/res/shaders/ui.frag.spv", INTERNAL_WIDTH, INTERNAL_HEIGHT)) {
-        return 1;
+    if (!initUiRenderer(&uiRenderer, &gpuRenderer,
+        "./source/res/shaders/ui.vert.spv", "./source/res/shaders/ui.frag.spv",
+        INTERNAL_WIDTH, INTERNAL_HEIGHT)) {
+        return 3;
     }
 
     SDL_SetWindowRelativeMouseMode(window, 1);
 
     AssetManager assetManager = createAssetManager(gpuRenderer.device);
     World world = createWorld();
+    world.sunDirection = createVector(-0.5f, 0.8f, -0.3f);
 
     pushLuaWorld(L, &world);
     lua_setglobal(L, "world");

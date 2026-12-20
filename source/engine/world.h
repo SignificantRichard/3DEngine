@@ -3,6 +3,7 @@
 
 #include "mesh.h"
 #include "instances.h"
+#include "vector.h"
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -32,6 +33,7 @@ typedef struct {
     PhysicsObject* physicsObjects;
     uint32_t physicsObjectCount;
     Body* character;
+    Vector sunDirection;
 } World;
 
 World createWorld(void);

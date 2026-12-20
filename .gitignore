@@ -10,6 +10,7 @@
 
 /project_build
 /build-asan
+.cache
 
 !/source/res/images/default.lif
 !/source/res/images/alternate.lif

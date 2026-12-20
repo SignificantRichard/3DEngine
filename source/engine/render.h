@@ -8,14 +8,11 @@
 #include "asset_manager.h"
 #include "world.h"
 
+#define SHADOW_MAP_SIZE 2048
+
 typedef struct {
     float m[16];
 } Mat4;
-
-typedef struct {
-    Mat4 mvp;
-    Mat4 model;
-} VertexUniforms;
 
 typedef struct {
     float lightDir[3];
@@ -24,12 +21,25 @@ typedef struct {
 } FragmentUniforms;
 
 typedef struct {
+    Mat4 mvp;
+    Mat4 model;
+    Mat4 lightSpaceMatrix;
+} VertexUniforms;
+
+typedef struct {
+    Mat4 lightMvp;
+} ShadowUniforms;
+
+typedef struct {
     SDL_GPUDevice* device;
     SDL_Window* window;
     SDL_GPUGraphicsPipeline* pipeline;
+    SDL_GPUGraphicsPipeline* shadowPipeline;
     SDL_GPUTexture* depthTexture;
+    SDL_GPUTexture* shadowMap;
     SDL_GPUTextureFormat depthFormat;
     SDL_GPUSampler* sampler;
+    SDL_GPUSampler* shadowSampler;
     Uint32 depthWidth;
     Uint32 depthHeight;
 } Renderer;
@@ -40,11 +50,14 @@ bool beginWorldRender(Renderer* r, World* world, Camera camera, AssetManager* as
                       SDL_GPUCommandBuffer** outCmd, SDL_GPUTexture** outSwapchain,
                       Uint32* outW, Uint32* outH);
 
-bool initRenderer(Renderer* r, SDL_Window* window, const char* vertSpvPath, const char* fragSpvPath);
+bool initRenderer(Renderer* r, SDL_Window* window,
+                  const char* vertSpvPath, const char* fragSpvPath,
+                  const char* shadowVertSpvPath, const char* shadowFragSpvPath);
 bool ensureDepthTexture(Renderer* r, Uint32 width, Uint32 height);
 void renderWorld(Renderer* r, World* world, Camera camera, AssetManager* assetManager);
 void renderMesh(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
-                const Mesh* mesh, const Mat4* viewProj, AssetManager* assetManager);
+                const Mesh* mesh, const Mat4* viewProj, const Mat4* lightViewProj,
+                AssetManager* assetManager, World* world);
 void destroyRenderer(Renderer* r);
 
 #endif

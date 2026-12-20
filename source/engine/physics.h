@@ -6,6 +6,7 @@
 #include "mesh.h"
 #include "vector.h"
 #include "world.h"
+#include "asset_manager.h"
 
 #define CLASSIC_GRAVITY 20.81f
 
@@ -50,5 +51,7 @@ PhysicsObject createPhysicsObject(World* world, MeshHandle meshHandle, enum Phys
 int addPhysicsObjectToWorld(World* world, PhysicsObject* obj);
 void calculatePhysics(World* world, double dt);
 void cleanupPhysicsScratch(void);
+
+MeshHandle spawnPhysicsCube(World* world, AssetManager* assetManager, Vector spawnPos, float mass);
 
 #endif

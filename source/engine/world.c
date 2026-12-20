@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "world.h"
+#include "vector.h"
 
 #include <lua.h>
 #include <lauxlib.h>

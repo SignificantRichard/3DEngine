@@ -434,6 +434,10 @@ int l_loadTexture(lua_State* L) {
 static Vector read_lua_vec3(lua_State *L, int idx, const char *arg_name) {
     Vector v = {0.0f, 0.0f, 0.0f};
 
+    if (luaL_testudata(L, idx, MT_VECTOR) != NULL) {
+        return *checkLuaVector(L, idx);
+    }
+
     if (!lua_istable(L, idx)) {
         luaL_argerror(L, idx, arg_name);
     }
@@ -1100,6 +1104,8 @@ void registerLuaTypes(lua_State* L) {
     // Global engine functions
     lua_pushcfunction(L, l_load_mesh);
     lua_setglobal(L, "LoadMesh");
+    lua_pushcfunction(L, l_raycast);
+    lua_setglobal(L, "Raycast");
 
     // Body metatable
     luaL_newmetatable(L, MT_BODY);

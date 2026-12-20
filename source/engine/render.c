@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stddef.h>
 #include "render.h"
+#include "vector.h"
 
 #define NEAR_PLANE 0.1f
 #define FAR_PLANE  1000.0f
@@ -155,6 +156,62 @@ static Mat4 buildPerspectiveMatrix(float fovDeg, float aspect, float nearZ, floa
     return out;
 }
 
+static Mat4 buildLookAtMatrix(Vector eye, Vector target, Vector up) {
+    Vector f = target;
+    vectorSub(&f, &eye);
+    normalizeVector(&f);
+
+    Vector s = cross(f, up);
+    normalizeVector(&s);
+
+    Vector u = cross(s, f);
+
+    Mat4 out = mat4Identity();
+    out.m[0]  = s.x;  out.m[4]  = s.y;  out.m[8]  = s.z;
+    out.m[1]  = u.x;  out.m[5]  = u.y;  out.m[9]  = u.z;
+    out.m[2]  = -f.x; out.m[6]  = -f.y; out.m[10] = -f.z;
+    out.m[12] = -dot(s, eye);
+    out.m[13] = -dot(u, eye);
+    out.m[14] =  dot(f, eye);
+    return out;
+}
+
+static Mat4 buildOrthoMatrix(float left, float right, float bottom, float top,
+                             float nearZ, float farZ) {
+    Mat4 out = {0};
+    out.m[0]  = 2.0f / (right - left);
+    out.m[5]  = 2.0f / (top - bottom);
+    out.m[10] = -1.0f / (farZ - nearZ);
+    out.m[12] = -(right + left) / (right - left);
+    out.m[13] = -(top + bottom) / (top - bottom);
+    out.m[14] = -nearZ / (farZ - nearZ);
+    out.m[15] = 1.0f;
+    return out;
+}
+
+static Mat4 buildLightViewProj(Vector focusPos, Vector lightDir) {
+    Vector dir = lightDir;
+    normalizeVector(&dir);
+
+    const float orthoSize = 120.0f;
+    const float eyeDist   = 160.0f;
+    const float nearZ     = 1.0f;
+    const float farZ      = 400.0f; 
+
+    Vector eye = createVector(
+        focusPos.x + dir.x * eyeDist,
+        focusPos.y + dir.y * eyeDist,
+        focusPos.z + dir.z * eyeDist
+    );
+    Vector up = (fabsf(dir.y) > 0.99f)
+        ? createVector(0.0f, 0.0f, 1.0f)
+        : createVector(0.0f, 1.0f, 0.0f);
+
+    Mat4 view = buildLookAtMatrix(eye, focusPos, up);
+    Mat4 proj = buildOrthoMatrix(-orthoSize, orthoSize, -orthoSize, orthoSize, nearZ, farZ);
+    return mat4Multiply(proj, view);
+}
+
 static SDL_GPUShader* loadSpirvShader(SDL_GPUDevice* device, const char* path,
     SDL_GPUShaderStage stage,
     Uint32 uniformBuffers, Uint32 samplers) {
@@ -226,7 +283,15 @@ bool ensureDepthTexture(Renderer* r, Uint32 width, Uint32 height) {
     return true;
 }
 
-bool initRenderer(Renderer* r, SDL_Window* window, const char* vertSpvPath, const char* fragSpvPath) {
+bool initRenderer(
+    Renderer* r,
+    SDL_Window* window,
+    const char* vertSpvPath,
+    const char* fragSpvPath,
+    const char* shadowVertSpvPath,
+    const char* shadowFragSpvPath
+
+) {
     if (!r || !window) return false;
     memset(r, 0, sizeof(*r));
     r->window = window;
@@ -261,11 +326,47 @@ bool initRenderer(Renderer* r, SDL_Window* window, const char* vertSpvPath, cons
         return false;
     }
 
+    SDL_GPUTextureCreateInfo shadowTexInfo = {0};
+    shadowTexInfo.type = SDL_GPU_TEXTURETYPE_2D;
+    shadowTexInfo.format = r->depthFormat;
+    shadowTexInfo.width = SHADOW_MAP_SIZE;
+    shadowTexInfo.height = SHADOW_MAP_SIZE;
+    shadowTexInfo.layer_count_or_depth = 1;
+    shadowTexInfo.num_levels = 1;
+    shadowTexInfo.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+
+    r->shadowMap = SDL_CreateGPUTexture(r->device, &shadowTexInfo);
+    if (!r->shadowMap) {
+        fprintf(stderr, "Failed to create shadow map: %s\n", SDL_GetError());
+        destroyRenderer(r);
+        return false;
+    }
+
+    SDL_GPUSamplerCreateInfo shadowSamplerInfo = {0};
+    shadowSamplerInfo.min_filter = SDL_GPU_FILTER_LINEAR;
+    shadowSamplerInfo.mag_filter = SDL_GPU_FILTER_LINEAR;
+    shadowSamplerInfo.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    shadowSamplerInfo.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    shadowSamplerInfo.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    shadowSamplerInfo.enable_compare = true;
+    shadowSamplerInfo.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+
+    r->shadowSampler = SDL_CreateGPUSampler(r->device, &shadowSamplerInfo);
+    if (!r->shadowSampler) {
+        fprintf(stderr, "Failed to create shadow sampler: %s\n", SDL_GetError());
+        destroyRenderer(r);
+        return false;
+    }
+
     SDL_GPUShader* vertShader = loadSpirvShader(r->device, vertSpvPath, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0);
-    SDL_GPUShader* fragShader = loadSpirvShader(r->device, fragSpvPath, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
-    if (!vertShader || !fragShader) {
+    SDL_GPUShader* fragShader = loadSpirvShader(r->device, fragSpvPath, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 2);
+    SDL_GPUShader* shadowVertShader = loadSpirvShader(r->device, shadowVertSpvPath, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0);
+    SDL_GPUShader* shadowFragShader = loadSpirvShader(r->device, "./source/res/shaders/shadow.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
+    if (!vertShader || !fragShader || !shadowVertShader || !shadowFragShader) {
         if (vertShader) SDL_ReleaseGPUShader(r->device, vertShader);
         if (fragShader) SDL_ReleaseGPUShader(r->device, fragShader);
+        if (shadowVertShader) SDL_ReleaseGPUShader(r->device, shadowVertShader);
+        if (shadowFragShader) SDL_ReleaseGPUShader(r->device, shadowFragShader);
         destroyRenderer(r);
         return false;
     }
@@ -305,10 +406,39 @@ bool initRenderer(Renderer* r, SDL_Window* window, const char* vertSpvPath, cons
 
     r->pipeline = SDL_CreateGPUGraphicsPipeline(r->device, &pipeInfo);
 
+    SDL_GPUVertexAttribute shadowAttr = {
+        .location = 0,
+        .buffer_slot = 0,
+        .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+        .offset = offsetof(GpuVertex, pos)
+    };
+
+
+    SDL_GPUGraphicsPipelineCreateInfo shadowPipeInfo = {0};
+    shadowPipeInfo.vertex_shader = shadowVertShader;
+    shadowPipeInfo.fragment_shader = shadowFragShader;
+    shadowPipeInfo.vertex_input_state.vertex_buffer_descriptions = &vbDesc;
+    shadowPipeInfo.vertex_input_state.num_vertex_buffers = 1;
+    shadowPipeInfo.vertex_input_state.vertex_attributes = &shadowAttr;
+    shadowPipeInfo.vertex_input_state.num_vertex_attributes = 1;
+    shadowPipeInfo.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    shadowPipeInfo.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    shadowPipeInfo.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_FRONT;
+    shadowPipeInfo.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+    shadowPipeInfo.depth_stencil_state.enable_depth_test = true;
+    shadowPipeInfo.depth_stencil_state.enable_depth_write = true;
+    shadowPipeInfo.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
+    shadowPipeInfo.target_info.num_color_targets = 0;
+    shadowPipeInfo.target_info.has_depth_stencil_target = true;
+    shadowPipeInfo.target_info.depth_stencil_format = r->depthFormat;
+
+    r->shadowPipeline = SDL_CreateGPUGraphicsPipeline(r->device, &shadowPipeInfo);
+
     SDL_ReleaseGPUShader(r->device, vertShader);
     SDL_ReleaseGPUShader(r->device, fragShader);
+    SDL_ReleaseGPUShader(r->device, shadowVertShader);
 
-    if (!r->pipeline) {
+    if (!r->pipeline || !r->shadowPipeline) {
         fprintf(stderr, "SDL_CreateGPUGraphicsPipeline failed: %s\n", SDL_GetError());
         destroyRenderer(r);
         return false;
@@ -318,8 +448,9 @@ bool initRenderer(Renderer* r, SDL_Window* window, const char* vertSpvPath, cons
 }
 
 void renderMesh(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
-                const Mesh* mesh, const Mat4* viewProj, AssetManager* assetManager) {
-    if (!r || !cmd || !pass || !mesh || !viewProj || !assetManager) return;
+                const Mesh* mesh, const Mat4* viewProj, const Mat4* lightViewProj,
+                AssetManager* assetManager, World* world) {
+    if (!r || !cmd || !pass || !mesh || !viewProj || !lightViewProj || !assetManager) return;
     if (!mesh->gpuVertexBuffer || mesh->gpuVertexCount <= 0) return;
 
     int texIdx = lookForImageAsset(assetManager, mesh->texture);
@@ -331,12 +462,13 @@ void renderMesh(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
     Mat4 model = buildModelMatrix(mesh);
     VertexUniforms vUniforms = {
         .mvp = mat4Multiply(*viewProj, model),
-        .model = model
+        .model = model,
+        .lightSpaceMatrix = *lightViewProj
     };
     SDL_PushGPUVertexUniformData(cmd, 0, &vUniforms, sizeof(vUniforms));
 
     FragmentUniforms fUniforms = {
-        .lightDir = { -0.5f, 0.8f, -0.3f },
+        .lightDir = { world->sunDirection.x, world->sunDirection.y, world->sunDirection.z },
         .ambient = 0.2f,
         ._pad = { 0.0f, 0.0f }
     };
@@ -348,11 +480,11 @@ void renderMesh(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
     };
     SDL_BindGPUVertexBuffers(pass, 0, &vbBinding, 1);
 
-    SDL_GPUTextureSamplerBinding texBinding = {
-        .texture = gpuTex,
-        .sampler = r->sampler
+    SDL_GPUTextureSamplerBinding texBindings[2] = {
+        { .texture = gpuTex,       .sampler = r->sampler },
+        { .texture = r->shadowMap, .sampler = r->shadowSampler }
     };
-    SDL_BindGPUFragmentSamplers(pass, 0, &texBinding, 1);
+    SDL_BindGPUFragmentSamplers(pass, 0, texBindings, 2);
 
     SDL_DrawGPUPrimitives(pass, (Uint32)mesh->gpuVertexCount, 1, 0, 0);
 }
@@ -369,8 +501,11 @@ void destroyRenderer(Renderer* r) {
 
     if (r->device) {
         SDL_WaitForGPUIdle(r->device);
+        if (r->shadowPipeline) SDL_ReleaseGPUGraphicsPipeline(r->device, r->shadowPipeline);
         if (r->pipeline) SDL_ReleaseGPUGraphicsPipeline(r->device, r->pipeline);
+        if (r->shadowMap) SDL_ReleaseGPUTexture(r->device, r->shadowMap);
         if (r->depthTexture) SDL_ReleaseGPUTexture(r->device, r->depthTexture);
+        if (r->shadowSampler) SDL_ReleaseGPUSampler(r->device, r->shadowSampler);
         if (r->sampler) SDL_ReleaseGPUSampler(r->device, r->sampler);
         if (r->window) SDL_ReleaseWindowFromGPUDevice(r->device, r->window);
         SDL_DestroyGPUDevice(r->device);
@@ -387,7 +522,7 @@ bool beginWorldRender(Renderer* r, World* world, Camera camera, AssetManager* as
     if (outW) *outW = 0;
     if (outH) *outH = 0;
 
-    if (!r || !r->device || !r->pipeline || !world || !assetManager) return false;
+    if (!r || !r->device || !r->pipeline || !r->shadowPipeline || !world || !assetManager) return false;
 
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(r->device);
     if (!cmd) {
@@ -412,6 +547,37 @@ bool beginWorldRender(Renderer* r, World* world, Camera camera, AssetManager* as
         SDL_CancelGPUCommandBuffer(cmd);
         return false;
     }
+
+    Vector lightDir = world->sunDirection;
+    Mat4 lightViewProj = buildLightViewProj(camera.position, lightDir);
+
+    SDL_GPUDepthStencilTargetInfo shadowDepthTarget = {0};
+    shadowDepthTarget.texture = r->shadowMap;
+    shadowDepthTarget.load_op = SDL_GPU_LOADOP_CLEAR;
+    shadowDepthTarget.store_op = SDL_GPU_STOREOP_STORE;
+    shadowDepthTarget.clear_depth = 1.0f;
+
+    SDL_GPURenderPass* shadowPass = SDL_BeginGPURenderPass(cmd, NULL, 0, &shadowDepthTarget);
+    if (!shadowPass) {
+        fprintf(stderr, "Shadow SDL_BeginGPURenderPass failed: %s\n", SDL_GetError());
+        SDL_CancelGPUCommandBuffer(cmd);
+        return false;
+    }
+
+    SDL_BindGPUGraphicsPipeline(shadowPass, r->shadowPipeline);
+    for (int i = 0; i < world->worldSize; i++) {
+        const Mesh* mesh = &world->meshes[i];
+        if (!mesh->gpuVertexBuffer || mesh->gpuVertexCount <= 0) continue;
+
+        Mat4 model = buildModelMatrix(mesh);
+        ShadowUniforms sUniforms = { .lightMvp = mat4Multiply(lightViewProj, model) };
+        SDL_PushGPUVertexUniformData(cmd, 0, &sUniforms, sizeof(sUniforms));
+
+        SDL_GPUBufferBinding vbBinding = { .buffer = mesh->gpuVertexBuffer, .offset = 0 };
+        SDL_BindGPUVertexBuffers(shadowPass, 0, &vbBinding, 1);
+        SDL_DrawGPUPrimitives(shadowPass, (Uint32)mesh->gpuVertexCount, 1, 0, 0);
+    }
+    SDL_EndGPURenderPass(shadowPass);
 
     SDL_GPUColorTargetInfo colorTarget = {0};
     colorTarget.texture = swapchainTex;
@@ -440,7 +606,7 @@ bool beginWorldRender(Renderer* r, World* world, Camera camera, AssetManager* as
     Mat4 viewProj = mat4Multiply(proj, view);
 
     for (int i = 0; i < world->worldSize; i++) {
-        renderMesh(r, cmd, pass, &world->meshes[i], &viewProj, assetManager);
+        renderMesh(r, cmd, pass, &world->meshes[i], &viewProj, &lightViewProj, assetManager, world);
     }
 
     SDL_EndGPURenderPass(pass);
