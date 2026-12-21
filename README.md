@@ -26,14 +26,18 @@ This is a 3D engine designed to be scripted in lua. It is designed to be bare bo
 ## Recommendations
 - 3D modelling software capable of producing wavefront files
     - other file formats can be used for .mdl files, but wavefront is best
-- MSVC for Windows development (easier to set up, less arguements)
+- msys2 for compiling for windows (including cross compile)
+    - script will pull package automatically.
+- the shell script for compiling will compile for your platform
+    - **note:** OSX is not tested.
+    - **note:** compiling is not the same as shipping, shipped code is handled by the pack script
+    - **note:** Windows terminal can run bash scripts for some reason, so I'm not making batch scripts
 
 ## Why
 - because I can
 
 ## Support
 - This is free hobbyware, don't expect any
-- This is Unix first. Linux, BSD, and OSX users will have a much better time with this.
 
 ## Also see:
 2D engine <br> 

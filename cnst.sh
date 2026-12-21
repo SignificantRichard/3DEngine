@@ -1,10 +1,38 @@
 #!/bin/bash
+set -euo pipefail
 
-if [ ! -d ./build ]; then
-  mkdir -p ./build
+WINDOWS_CROSS=0
+EXTRA_CMAKE_ARGS=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -w|--windows)
+      WINDOWS_CROSS=1
+      shift
+      ;;
+    --)
+      shift
+      EXTRA_CMAKE_ARGS+=("$@")
+      break
+      ;;
+    *)
+      EXTRA_CMAKE_ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if [[ "$WINDOWS_CROSS" -eq 1 ]]; then
+  BUILD_DIR="./build-win64"
+  CMAKE_ARGS=(
+    -DCMAKE_TOOLCHAIN_FILE="../cmake/toolchain-mingw64.cmake"
+    -DWINDOWS_CROSS_COMPILE=ON
+  )
+else
+  BUILD_DIR="./build"
+  CMAKE_ARGS=()
 fi
 
-cd ./build
-cmake ..
-cmake --build .
-cd ..
+mkdir -p "$BUILD_DIR"
+cmake -S . -B "$BUILD_DIR" "${CMAKE_ARGS[@]}" "${EXTRA_CMAKE_ARGS[@]}"
+cmake --build "$BUILD_DIR" -j"$(nproc)"

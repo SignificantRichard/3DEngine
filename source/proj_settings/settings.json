@@ -1,0 +1,31 @@
+{
+    "engine": {
+        "engine version": 0.01,
+        "engine type": "test"
+    },
+    "game": {
+        "name": "UNTITLED",
+        "developer": "unnamed",
+        "game version": 1.0,
+        "enviroment": {
+            "char": {
+                "walk": 1,
+                "run": 3,
+                "jump": 30
+            },
+            "phys": {
+                "enabled": true, // physics calculations?
+                "gravity": 20
+            }
+        }
+    },
+    "misc": {
+        "shortcut": "Engine",
+        "tooltip": "Engine",
+        "ico": "/source/misc/icon.ico"
+    },
+    "extern": {
+        "steam": false,
+        "DRM enabled": false
+    }
+}

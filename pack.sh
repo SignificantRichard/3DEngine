@@ -10,10 +10,18 @@ else
 fi
 
 # clean build of engine
-./cnst.sh
+if [[ $# -gt 0 ]]; then
+    ./cnst.sh $1
+else
+    ./cnst.sh
+fi
 
 # copy bin
-cp ./build/Engine ./project_build/Engine
+if [[ $# -gt 0 && $1 == "-w" ]]; then
+    cp ./build-win64/Engine.exe ./project_build/Engine.exe
+else
+    cp ./build/Engine ./project_build/Engine
+fi
 
 # create folders for res
 if [[ ! -d ./project_build/source/res ]]; then
@@ -81,6 +89,5 @@ fi
 
 # add desktop entry templates and installers
 ./help/createdesktop_lin.sh > ./project_build/desktop_linux.desktop
-cp ./help/install.cmd ./project_build/install.cmd
 
 echo "Done!"
