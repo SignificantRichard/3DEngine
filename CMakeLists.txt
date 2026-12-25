@@ -142,22 +142,49 @@ if(WINDOWS_CROSS_COMPILE OR WIN32)
         file(GLOB LUA_LIBRARIES "${WIN_LUA_DIR}/lib/*.a" "${WIN_LUA_DIR}/lib/*.dll.a")
     endif()
 
-    # Minimal <uuid/uuid.h> shim backed by Windows RPC UUID APIs (unless overridden)
+        # Minimal <uuid/uuid.h> shim backed by Windows RPC UUID APIs (no uuid_t/UUID collision)
     set(WIN_UUID_INC_DIR "${WINDOWS_DEPS_DIR}/uuid_shim/include")
-    if(NOT EXISTS "${WIN_UUID_INC_DIR}/uuid/uuid.h")
+    set(WIN_UUID_SHIM_HEADER "${WIN_UUID_INC_DIR}/uuid/uuid.h")
+    set(WIN_UUID_SHIM_VERSION "1")
+    set(WIN_UUID_STAMP "${WINDOWS_DEPS_DIR}/uuid_shim.ver")
+    set(WIN_UUID_CURRENT_VER "")
+    if(EXISTS "${WIN_UUID_STAMP}")
+        file(READ "${WIN_UUID_STAMP}" WIN_UUID_CURRENT_VER)
+    endif()
+
+    if(WIN_FORCE_REDOWNLOAD OR NOT EXISTS "${WIN_UUID_SHIM_HEADER}" OR NOT WIN_UUID_CURRENT_VER STREQUAL "${WIN_UUID_SHIM_VERSION}")
+        file(REMOVE_RECURSE "${WIN_UUID_INC_DIR}")
         file(MAKE_DIRECTORY "${WIN_UUID_INC_DIR}/uuid")
-        file(WRITE "${WIN_UUID_INC_DIR}/uuid/uuid.h" [=[
+        file(WRITE "${WIN_UUID_SHIM_HEADER}" [=[
 #ifndef ENGINE_WIN_UUID_SHIM_H
 #define ENGINE_WIN_UUID_SHIM_H
 
-#include <rpc.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
+#ifndef UUID_STR_LEN
+#define UUID_STR_LEN 37
+#endif
+
+#ifndef RPC_S_OK
+#define RPC_S_OK 0L
+#endif
+
+typedef struct {
+    uint32_t Data1;
+    uint16_t Data2;
+    uint16_t Data3;
+    uint8_t  Data4[8];
+} engine_win_uuid_t;
+
 typedef unsigned char uuid_t[16];
 
+__declspec(dllimport) long __stdcall UuidCreate(engine_win_uuid_t *Uuid);
+__declspec(dllimport) long __stdcall UuidCreateSequential(engine_win_uuid_t *Uuid);
+
 static inline void uuid_generate(uuid_t out) {
-    UUID u;
+    engine_win_uuid_t u;
     if (UuidCreate(&u) != RPC_S_OK) {
         UuidCreateSequential(&u);
     }
@@ -169,12 +196,12 @@ static inline void uuid_generate_random(uuid_t out) {
 }
 
 static inline void uuid_unparse_lower(const uuid_t uu, char *out) {
-    const UUID *u = (const UUID *)uu;
+    const engine_win_uuid_t *u = (const engine_win_uuid_t *)uu;
     snprintf(
         out,
-        37,
-        "%08lx-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
-        (unsigned long)u->Data1,
+        UUID_STR_LEN,
+        "%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+        (unsigned int)u->Data1,
         (unsigned int)u->Data2,
         (unsigned int)u->Data3,
         (unsigned int)u->Data4[0], (unsigned int)u->Data4[1],
@@ -184,8 +211,13 @@ static inline void uuid_unparse_lower(const uuid_t uu, char *out) {
     );
 }
 
+static inline void uuid_unparse(const uuid_t uu, char *out) {
+    uuid_unparse_lower(uu, out);
+}
+
 #endif
 ]=])
+        file(WRITE "${WIN_UUID_STAMP}" "${WIN_UUID_SHIM_VERSION}")
     endif()
 
     file(GLOB SDL3_ROOT "${WINDOWS_DEPS_DIR}/sdl3_extracted/SDL3-*")

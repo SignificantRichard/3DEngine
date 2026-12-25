@@ -34,7 +34,7 @@ World createWorld(void) {
     World world = {0};
     // add the world as the root object
     Relation r = createRelation();
-    r.selfTyping = GameEngineType.WorldObj;
+    r.selfTyping = WorldObj;
     world.relationships = r;
     return world;
 }

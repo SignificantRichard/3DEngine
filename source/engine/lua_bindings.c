@@ -1112,7 +1112,7 @@ Relation* checkLuaRelation(lua_State* L, int idx) {
 
 static int l_create_relation(lua_State* L) {
     int type = (int)luaL_optinteger(L, 1, Model);
-    Relation* r = createRelationHeap((enum GameEngineType)type, NULL);
+    Relation* r = createRelationHeap((GameEngineType)type, NULL);
     if (!r) return luaL_error(L, "failed to allocate Relation");
     pushLuaRelation(L, r, true);
     return 1;
@@ -1212,7 +1212,7 @@ static int l_relation_newindex(lua_State* L) {
         return 0;
     }
     if (strcmp(key, "type") == 0 || strcmp(key, "selfTyping") == 0) {
-        r->selfTyping = (enum GameEngineType)luaL_checkinteger(L, 3);
+        r->selfTyping = (GameEngineType)luaL_checkinteger(L, 3);
         return 0;
     }
 

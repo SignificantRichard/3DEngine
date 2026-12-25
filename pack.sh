@@ -21,7 +21,7 @@ if [[ $# -gt 0 && $1 == "-w" ]]; then
     cp ./build-win64/Engine.exe ./project_build/
     cp ./build-win64/SDL3_ttf.dll ./project_build/
     cp ./build-win64/SDL3.dll ./project_build/
-    cp libEngine.dll.a ./project_build/
+    cp ./build-win64/libEngine.dll.a ./project_build/
 else
     cp ./build/Engine ./project_build/Engine
 fi

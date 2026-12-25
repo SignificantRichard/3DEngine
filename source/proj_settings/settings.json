@@ -11,10 +11,11 @@
             "char": {
                 "walk": 1,
                 "run": 3,
-                "jump": 30
+                "jump": 30,
+                "coyote": 15
             },
             "phys": {
-                "enabled": true, // physics calculations?
+                "enabled": true,
                 "gravity": 20
             }
         }

@@ -1,17 +1,18 @@
 require("./source/lua/rchlib")
 require("./source/lua/definitions")
+require("./source/lua/json")
+
+GameSettings = ReadJSON("./source/proj_settings/settings.json")
 
 local coyoteTimer = 0
-local coyoteTimerLimit = 30 * 16 --frames * ms
+local coyoteTimerLimit = GameSettings["game"]["enviroment"]["char"]["coyote"] * 16 --frames * ms
 
-local runSpeed = 3
-local walkSpeed = 1
-local jumpPower = 30
+local runSpeed = GameSettings["game"]["enviroment"]["char"]["run"]
+local walkSpeed = GameSettings["game"]["enviroment"]["char"]["walk"]
+local jumpPower = GameSettings["game"]["enviroment"]["char"]["jump"]
 
 function OnCreate()
     LoadLevel("./source/res/level/level1.lvl", assetManager)
-    -- Basic label at (0, 0) using defaultFont
-    local title = uiManager:createLabel("Text", 0, 0)
 end
 
 function Preframe(dt)

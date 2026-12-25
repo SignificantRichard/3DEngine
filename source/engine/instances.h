@@ -6,12 +6,12 @@
 #include "stdint.h"
 #include "stdbool.h"
 
-enum GameEngineType {
+typedef enum {
     WorldObj, // if self is world, no parent
     Model,
     PhysModel,
     MoveBody,
-};
+} GameEngineType;
 
 typedef struct PhysicsObject PhysicsObject;
 
@@ -43,13 +43,13 @@ struct Relation {
     uint16_t childCount;
     uint16_t childCapacity;
     void* object;
-    enum GameEngineType selfTyping;
+    GameEngineType selfTyping;
     char* uuid;
 };
 
 char* genUUID(void);
 Relation createRelation(void);
-Relation* createRelationHeap(enum GameEngineType type, void* object);
+Relation* createRelationHeap(GameEngineType type, void* object);
 bool ensureChildCapacity(Relation* parent, uint16_t minCapacity);
 bool resizeChildren(Relation* parent, int by);
 bool addChildRelation(Relation* parent, Relation* child);

@@ -31,7 +31,7 @@ Relation createRelation(void) {
     return r;
 }
 
-Relation* createRelationHeap(enum GameEngineType type, void* object) {
+Relation* createRelationHeap(GameEngineType type, void* object) {
     Relation* r = (Relation*)malloc(sizeof(Relation));
     if (!r) return NULL;
     *r = createRelation();
