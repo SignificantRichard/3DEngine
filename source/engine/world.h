@@ -34,6 +34,7 @@ typedef struct {
     uint32_t physicsObjectCount;
     Body* character;
     Vector sunDirection;
+    Relation relationships; // parent child.
 } World;
 
 World createWorld(void);

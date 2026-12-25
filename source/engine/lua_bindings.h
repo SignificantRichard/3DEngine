@@ -25,6 +25,15 @@
 #define MT_BOXEDLABEL   "Engine.BoxedLabel"
 #define MT_UIMANAGER    "Engine.UIManager"
 #define MT_UIHANDLE     "Engine.UIHandle"
+#define MT_RELATION     "Engine.Relation"
+
+typedef struct {
+    Relation* ptr;
+    bool owned; // true if allocated via createRelationHeap for Lua
+} LuaRelation;
+
+LuaRelation* pushLuaRelation(lua_State* L, Relation* rel, bool owned);
+Relation*    checkLuaRelation(lua_State* L, int idx);
 
 typedef struct {
     AssetManager* ptr;

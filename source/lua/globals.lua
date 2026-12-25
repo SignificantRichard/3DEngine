@@ -38,6 +38,7 @@ function Vector(x, y, z) end
 ---@field setMeshRotation function
 ---@field setMeshPosition function
 ---@field getMeshPosition function
+---@field gameSpace table
 
 ---@type World
 world = world

@@ -2,11 +2,12 @@ cmake_minimum_required(VERSION 3.24)
 project(Engine LANGUAGES C)
 
 option(WINDOWS_CROSS_COMPILE "Cross-compile from Linux for Windows (MinGW-w64)" OFF)
+option(WIN_FORCE_REDOWNLOAD "Re-download and re-extract Windows dependencies" OFF)
 set(WINDOWS_DEPS_DIR "" CACHE PATH "Path to pre-extracted Windows SDL3/SDL3_ttf/Lua packages")
 
 set(WIN_SDL3_URL "https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-devel-3.4.22-mingw.tar.gz" CACHE STRING "Windows SDL3 MinGW archive URL")
 set(WIN_SDL3_TTF_URL "https://github.com/libsdl-org/SDL_ttf/releases/download/release-3.2.2/SDL3_ttf-devel-3.2.2-mingw.tar.gz" CACHE STRING "Windows SDL3_ttf MinGW archive URL")
-set(WIN_LUA_URL "https://www.lua.org/ftp/lua-5.4.8.tar.gz" CACHE STRING "Lua source tarball for Windows MinGW cross-build")
+set(WIN_LUA_URL "https://www.lua.org/ftp/lua-5.4.9.tar.gz" CACHE STRING "Lua source tarball for Windows MinGW cross-build")
 
 set(SOURCE_FILES
     ./source/engine/controller.c
@@ -31,6 +32,25 @@ set(SOURCE_FILES
 
 add_executable(${PROJECT_NAME} ${SOURCE_FILES})
 
+function(win_fetch_and_extract url stamp_file archive_path extract_dir label)
+    set(expected_stamp "${url}\n")
+    set(current_stamp "")
+    if(EXISTS "${stamp_file}")
+        file(READ "${stamp_file}" current_stamp)
+    endif()
+
+    if(WIN_FORCE_REDOWNLOAD OR NOT EXISTS "${extract_dir}" OR NOT current_stamp STREQUAL expected_stamp)
+        file(REMOVE_RECURSE "${extract_dir}")
+        file(DOWNLOAD "${url}" "${archive_path}" SHOW_PROGRESS STATUS dl_status)
+        list(GET dl_status 0 dl_code)
+        if(NOT dl_code EQUAL 0)
+            message(FATAL_ERROR "Failed to download ${label}: ${dl_status}")
+        endif()
+        file(ARCHIVE_EXTRACT INPUT "${archive_path}" DESTINATION "${extract_dir}")
+        file(WRITE "${stamp_file}" "${expected_stamp}")
+    endif()
+endfunction()
+
 if(WINDOWS_CROSS_COMPILE OR WIN32)
     set(WIN_ARCH_DIR "x86_64-w64-mingw32")
 
@@ -39,81 +59,133 @@ if(WINDOWS_CROSS_COMPILE OR WIN32)
     endif()
     file(MAKE_DIRECTORY "${WINDOWS_DEPS_DIR}")
 
-    set(SDL3_ARCHIVE "${WINDOWS_DEPS_DIR}/sdl3.tar.gz")
-    set(TTF_ARCHIVE "${WINDOWS_DEPS_DIR}/sdl3_ttf.tar.gz")
+    win_fetch_and_extract(
+        "${WIN_SDL3_URL}"
+        "${WINDOWS_DEPS_DIR}/sdl3.url"
+        "${WINDOWS_DEPS_DIR}/sdl3.tar.gz"
+        "${WINDOWS_DEPS_DIR}/sdl3_extracted"
+        "Windows SDL3"
+    )
 
-    if(NOT EXISTS "${WINDOWS_DEPS_DIR}/sdl3_extracted")
-        file(DOWNLOAD "${WIN_SDL3_URL}" "${SDL3_ARCHIVE}" SHOW_PROGRESS STATUS SDL_DL_STATUS)
-        list(GET SDL_DL_STATUS 0 SDL_DL_CODE)
-        if(NOT SDL_DL_CODE EQUAL 0)
-            message(FATAL_ERROR "Failed to download Windows SDL3: ${SDL_DL_STATUS}")
-        endif()
-        file(ARCHIVE_EXTRACT INPUT "${SDL3_ARCHIVE}" DESTINATION "${WINDOWS_DEPS_DIR}/sdl3_extracted")
-    endif()
-
-    if(NOT EXISTS "${WINDOWS_DEPS_DIR}/ttf_extracted")
-        file(DOWNLOAD "${WIN_SDL3_TTF_URL}" "${TTF_ARCHIVE}" SHOW_PROGRESS STATUS TTF_DL_STATUS)
-        list(GET TTF_DL_STATUS 0 TTF_DL_CODE)
-        if(NOT TTF_DL_CODE EQUAL 0)
-            message(FATAL_ERROR "Failed to download Windows SDL3_ttf: ${TTF_DL_STATUS}")
-        endif()
-        file(ARCHIVE_EXTRACT INPUT "${TTF_ARCHIVE}" DESTINATION "${WINDOWS_DEPS_DIR}/ttf_extracted")
-    endif()
+    win_fetch_and_extract(
+        "${WIN_SDL3_TTF_URL}"
+        "${WINDOWS_DEPS_DIR}/sdl3_ttf.url"
+        "${WINDOWS_DEPS_DIR}/sdl3_ttf.tar.gz"
+        "${WINDOWS_DEPS_DIR}/ttf_extracted"
+        "Windows SDL3_ttf"
+    )
 
     # Always ensure Lua is available for Windows builds unless explicitly overridden
     if(NOT (DEFINED LUA_INCLUDE_DIR AND DEFINED LUA_LIBRARIES))
         set(WIN_LUA_DIR "${WINDOWS_DEPS_DIR}/lua_extracted")
-        if(NOT EXISTS "${WIN_LUA_DIR}/lib/liblua.a" AND NOT WIN_LUA_URL STREQUAL "")
-            set(LUA_ARCHIVE "${WINDOWS_DEPS_DIR}/lua_src.tar.gz")
-            file(DOWNLOAD "${WIN_LUA_URL}" "${LUA_ARCHIVE}" SHOW_PROGRESS STATUS LUA_DL_STATUS)
-            list(GET LUA_DL_STATUS 0 LUA_DL_CODE)
-            if(NOT LUA_DL_CODE EQUAL 0)
-                message(FATAL_ERROR "Failed to download Windows Lua: ${LUA_DL_STATUS}")
-            endif()
+        set(LUA_STAMP "${WINDOWS_DEPS_DIR}/lua.url")
+        set(LUA_EXPECTED_STAMP "${WIN_LUA_URL}\n")
+        set(LUA_CURRENT_STAMP "")
+        if(EXISTS "${LUA_STAMP}")
+            file(READ "${LUA_STAMP}" LUA_CURRENT_STAMP)
+        endif()
 
-            set(LUA_SRC_TMP "${WINDOWS_DEPS_DIR}/lua_src_tmp")
-            file(MAKE_DIRECTORY "${LUA_SRC_TMP}")
-            file(ARCHIVE_EXTRACT INPUT "${LUA_ARCHIVE}" DESTINATION "${LUA_SRC_TMP}")
+        if(WIN_FORCE_REDOWNLOAD OR NOT EXISTS "${WIN_LUA_DIR}/lib/liblua.a" OR NOT LUA_CURRENT_STAMP STREQUAL LUA_EXPECTED_STAMP)
+            if(NOT WIN_LUA_URL STREQUAL "")
+                file(REMOVE_RECURSE "${WIN_LUA_DIR}" "${WINDOWS_DEPS_DIR}/lua_src_tmp")
+                set(LUA_ARCHIVE "${WINDOWS_DEPS_DIR}/lua_src.tar.gz")
+                file(DOWNLOAD "${WIN_LUA_URL}" "${LUA_ARCHIVE}" SHOW_PROGRESS STATUS LUA_DL_STATUS)
+                list(GET LUA_DL_STATUS 0 LUA_DL_CODE)
+                if(NOT LUA_DL_CODE EQUAL 0)
+                    message(FATAL_ERROR "Failed to download Windows Lua: ${LUA_DL_STATUS}")
+                endif()
 
-            file(GLOB LUA_SRC_DIRS "${LUA_SRC_TMP}/lua-*")
-            list(GET LUA_SRC_DIRS 0 LUA_SRC_DIR)
+                set(LUA_SRC_TMP "${WINDOWS_DEPS_DIR}/lua_src_tmp")
+                file(MAKE_DIRECTORY "${LUA_SRC_TMP}")
+                file(ARCHIVE_EXTRACT INPUT "${LUA_ARCHIVE}" DESTINATION "${LUA_SRC_TMP}")
 
-            set(LUA_CC "${WIN_ARCH_DIR}-gcc")
-            if(CMAKE_C_COMPILER)
-                set(LUA_CC "${CMAKE_C_COMPILER}")
-            endif()
+                file(GLOB LUA_SRC_DIRS "${LUA_SRC_TMP}/lua-*")
+                list(GET LUA_SRC_DIRS 0 LUA_SRC_DIR)
 
-            execute_process(
-                COMMAND make mingw
-                    "CC=${LUA_CC}"
-                    "AR=${WIN_ARCH_DIR}-ar r"
-                    "RANLIB=${WIN_ARCH_DIR}-ranlib"
-                WORKING_DIRECTORY "${LUA_SRC_DIR}"
-                RESULT_VARIABLE LUA_MAKE_RES
-            )
-            if(NOT LUA_MAKE_RES EQUAL 0)
-                message(FATAL_ERROR "Failed to cross-build Windows Lua")
-            endif()
+                set(LUA_CC "${WIN_ARCH_DIR}-gcc")
+                if(CMAKE_C_COMPILER)
+                    set(LUA_CC "${CMAKE_C_COMPILER}")
+                endif()
 
-            file(MAKE_DIRECTORY "${WIN_LUA_DIR}/include" "${WIN_LUA_DIR}/lib" "${WIN_LUA_DIR}/bin")
-            file(COPY
-                "${LUA_SRC_DIR}/src/lua.h"
-                "${LUA_SRC_DIR}/src/luaconf.h"
-                "${LUA_SRC_DIR}/src/lualib.h"
-                "${LUA_SRC_DIR}/src/lauxlib.h"
-                DESTINATION "${WIN_LUA_DIR}/include"
-            )
-            file(COPY "${LUA_SRC_DIR}/src/liblua.a"
-                DESTINATION "${WIN_LUA_DIR}/lib"
-            )
-            file(GLOB LUA_BUILT_DLLS "${LUA_SRC_DIR}/src/*.dll")
-            if(LUA_BUILT_DLLS)
-                file(COPY ${LUA_BUILT_DLLS} DESTINATION "${WIN_LUA_DIR}/bin")
+                execute_process(
+                    COMMAND make mingw
+                        "CC=${LUA_CC}"
+                        "AR=${WIN_ARCH_DIR}-ar r"
+                        "RANLIB=${WIN_ARCH_DIR}-ranlib"
+                    WORKING_DIRECTORY "${LUA_SRC_DIR}"
+                    RESULT_VARIABLE LUA_MAKE_RES
+                )
+                if(NOT LUA_MAKE_RES EQUAL 0)
+                    message(FATAL_ERROR "Failed to cross-build Windows Lua")
+                endif()
+
+                file(MAKE_DIRECTORY "${WIN_LUA_DIR}/include" "${WIN_LUA_DIR}/lib" "${WIN_LUA_DIR}/bin")
+                file(COPY
+                    "${LUA_SRC_DIR}/src/lua.h"
+                    "${LUA_SRC_DIR}/src/luaconf.h"
+                    "${LUA_SRC_DIR}/src/lualib.h"
+                    "${LUA_SRC_DIR}/src/lauxlib.h"
+                    DESTINATION "${WIN_LUA_DIR}/include"
+                )
+                file(COPY "${LUA_SRC_DIR}/src/liblua.a"
+                    DESTINATION "${WIN_LUA_DIR}/lib"
+                )
+                file(GLOB LUA_BUILT_DLLS "${LUA_SRC_DIR}/src/*.dll")
+                if(LUA_BUILT_DLLS)
+                    file(COPY ${LUA_BUILT_DLLS} DESTINATION "${WIN_LUA_DIR}/bin")
+                endif()
+                file(WRITE "${LUA_STAMP}" "${LUA_EXPECTED_STAMP}")
             endif()
         endif()
 
         set(LUA_INCLUDE_DIR "${WIN_LUA_DIR}/include")
         file(GLOB LUA_LIBRARIES "${WIN_LUA_DIR}/lib/*.a" "${WIN_LUA_DIR}/lib/*.dll.a")
+    endif()
+
+    # Minimal <uuid/uuid.h> shim backed by Windows RPC UUID APIs (unless overridden)
+    set(WIN_UUID_INC_DIR "${WINDOWS_DEPS_DIR}/uuid_shim/include")
+    if(NOT EXISTS "${WIN_UUID_INC_DIR}/uuid/uuid.h")
+        file(MAKE_DIRECTORY "${WIN_UUID_INC_DIR}/uuid")
+        file(WRITE "${WIN_UUID_INC_DIR}/uuid/uuid.h" [=[
+#ifndef ENGINE_WIN_UUID_SHIM_H
+#define ENGINE_WIN_UUID_SHIM_H
+
+#include <rpc.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef unsigned char uuid_t[16];
+
+static inline void uuid_generate(uuid_t out) {
+    UUID u;
+    if (UuidCreate(&u) != RPC_S_OK) {
+        UuidCreateSequential(&u);
+    }
+    memcpy(out, &u, sizeof(uuid_t));
+}
+
+static inline void uuid_generate_random(uuid_t out) {
+    uuid_generate(out);
+}
+
+static inline void uuid_unparse_lower(const uuid_t uu, char *out) {
+    const UUID *u = (const UUID *)uu;
+    snprintf(
+        out,
+        37,
+        "%08lx-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+        (unsigned long)u->Data1,
+        (unsigned int)u->Data2,
+        (unsigned int)u->Data3,
+        (unsigned int)u->Data4[0], (unsigned int)u->Data4[1],
+        (unsigned int)u->Data4[2], (unsigned int)u->Data4[3],
+        (unsigned int)u->Data4[4], (unsigned int)u->Data4[5],
+        (unsigned int)u->Data4[6], (unsigned int)u->Data4[7]
+    );
+}
+
+#endif
+]=])
     endif()
 
     file(GLOB SDL3_ROOT "${WINDOWS_DEPS_DIR}/sdl3_extracted/SDL3-*")
@@ -125,6 +197,7 @@ if(WINDOWS_CROSS_COMPILE OR WIN32)
         "${SDL3_ROOT}/${WIN_ARCH_DIR}/include"
         "${TTF_ROOT}/${WIN_ARCH_DIR}/include"
         "${LUA_INCLUDE_DIR}"
+        "${WIN_UUID_INC_DIR}"
     )
 
     target_link_directories(${PROJECT_NAME} PRIVATE
@@ -136,6 +209,7 @@ if(WINDOWS_CROSS_COMPILE OR WIN32)
         SDL3
         SDL3_ttf
         ${LUA_LIBRARIES}
+        rpcrt4
     )
 
     file(GLOB SDL3_DLLS "${SDL3_ROOT}/${WIN_ARCH_DIR}/bin/*.dll")
@@ -154,9 +228,17 @@ else() # Linux comp
     find_package(SDL3_ttf REQUIRED)
     find_package(Lua REQUIRED)
 
+    find_path(UUID_INCLUDE_DIR NAMES uuid/uuid.h)
+    find_library(UUID_LIBRARY NAMES uuid)
+    if(NOT UUID_INCLUDE_DIR OR NOT UUID_LIBRARY)
+        message(FATAL_ERROR "libuuid not found (install util-linux / libuuid development headers)")
+    endif()
+
+    target_include_directories(${PROJECT_NAME} PRIVATE "${UUID_INCLUDE_DIR}")
     target_link_libraries(${PROJECT_NAME} PRIVATE
         SDL3::SDL3
         SDL3_ttf::SDL3_ttf
+        ${UUID_LIBRARY}
     )
 
     target_include_directories(${PROJECT_NAME} PRIVATE ${LUA_INCLUDE_DIR})

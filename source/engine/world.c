@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include "world.h"
 #include "vector.h"
+#include "instances.h"
 
 #include <lua.h>
 #include <lauxlib.h>
@@ -31,6 +32,10 @@ static uint32_t findSlotForDenseIndex(const World* world, uint32_t denseIndex) {
 
 World createWorld(void) {
     World world = {0};
+    // add the world as the root object
+    Relation r = createRelation();
+    r.selfTyping = GameEngineType.WorldObj;
+    world.relationships = r;
     return world;
 }
 
@@ -190,6 +195,10 @@ void destroyWorld(lua_State* L, World* world) {
     world->pointerSize = 0;
 
     world->character = NULL;
+
+    killChildren(&world->relationships);
+    free(world->relationships.uuid);
+    world->relationships.uuid = NULL;
 
     if (L) {
         lua_pushnil(L);

@@ -310,6 +310,11 @@ static int l_world_index(lua_State* L) {
         return 1;
     }
 
+    if (strcmp(key, "relationships") == 0 || strcmp(key, "root") == 0) {
+        pushLuaRelation(L, &w->relationships, false);
+        return 1;
+    }
+
     lua_getmetatable(L, 1);
     lua_getfield(L, -1, key);
     return 1;
@@ -1086,6 +1091,149 @@ static int l_uimanager_index(lua_State* L) {
     return 1;
 }
 
+/* ---------------- Relation ---------------- */
+
+LuaRelation* pushLuaRelation(lua_State* L, Relation* rel, bool owned) {
+    LuaRelation* lr = (LuaRelation*)lua_newuserdatauv(L, sizeof(LuaRelation), 0);
+    lr->ptr = rel;
+    lr->owned = owned;
+    luaL_getmetatable(L, MT_RELATION);
+    lua_setmetatable(L, -2);
+    return lr;
+}
+
+Relation* checkLuaRelation(lua_State* L, int idx) {
+    LuaRelation* lr = (LuaRelation*)luaL_checkudata(L, idx, MT_RELATION);
+    if (!lr->ptr) {
+        luaL_error(L, "Relation reference is NULL");
+    }
+    return lr->ptr;
+}
+
+static int l_create_relation(lua_State* L) {
+    int type = (int)luaL_optinteger(L, 1, Model);
+    Relation* r = createRelationHeap((enum GameEngineType)type, NULL);
+    if (!r) return luaL_error(L, "failed to allocate Relation");
+    pushLuaRelation(L, r, true);
+    return 1;
+}
+
+static int l_relation_add_child(lua_State* L) {
+    Relation* parent = checkLuaRelation(L, 1);
+    Relation* child = checkLuaRelation(L, 2);
+    if (!addChildRelation(parent, child)) {
+        return luaL_error(L, "failed to add child relation");
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+static int l_relation_remove_child(lua_State* L) {
+    Relation* parent = checkLuaRelation(L, 1);
+    Relation* child = checkLuaRelation(L, 2);
+    lua_pushboolean(L, removeChildRelation(parent, child));
+    return 1;
+}
+
+static int l_relation_set_parent(lua_State* L) {
+    Relation* child = checkLuaRelation(L, 1);
+    Relation* newParent = lua_isnil(L, 2) ? NULL : checkLuaRelation(L, 2);
+    if (!setRelationParent(child, newParent)) {
+        return luaL_error(L, "failed to set parent relation");
+    }
+    return 0;
+}
+
+static int l_relation_detach(lua_State* L) {
+    Relation* child = checkLuaRelation(L, 1);
+    abandonParent(child);
+    return 0;
+}
+
+static int l_relation_get_child(lua_State* L) {
+    Relation* r = checkLuaRelation(L, 1);
+    int idx = (int)luaL_checkinteger(L, 2); // 1-based Lua index
+    if (idx < 1 || idx > r->childCount || !r->children[idx - 1]) {
+        lua_pushnil(L);
+        return 1;
+    }
+    pushLuaRelation(L, r->children[idx - 1], false);
+    return 1;
+}
+
+static int l_relation_get_children(lua_State* L) {
+    Relation* r = checkLuaRelation(L, 1);
+    lua_createtable(L, r->childCount, 0);
+    uint16_t out = 0;
+    for (uint16_t i = 0; i < r->childCount; i++) {
+        if (!r->children[i]) continue;
+        pushLuaRelation(L, r->children[i], false);
+        lua_rawseti(L, -2, ++out);
+    }
+    return 1;
+}
+
+static int l_relation_index(lua_State* L) {
+    Relation* r = checkLuaRelation(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "parent") == 0) {
+        if (!r->parent) { lua_pushnil(L); return 1; }
+        pushLuaRelation(L, r->parent, false);
+        return 1;
+    }
+    if (strcmp(key, "childCount") == 0) {
+        lua_pushinteger(L, r->childCount);
+        return 1;
+    }
+    if (strcmp(key, "uuid") == 0) {
+        lua_pushstring(L, r->uuid ? r->uuid : "");
+        return 1;
+    }
+    if (strcmp(key, "type") == 0 || strcmp(key, "selfTyping") == 0) {
+        lua_pushinteger(L, r->selfTyping);
+        return 1;
+    }
+
+    lua_getmetatable(L, 1);
+    lua_getfield(L, -1, key);
+    return 1;
+}
+
+static int l_relation_newindex(lua_State* L) {
+    Relation* r = checkLuaRelation(L, 1);
+    const char* key = luaL_checkstring(L, 2);
+
+    if (strcmp(key, "parent") == 0) {
+        Relation* newParent = lua_isnil(L, 3) ? NULL : checkLuaRelation(L, 3);
+        if (!setRelationParent(r, newParent)) {
+            return luaL_error(L, "failed to set parent relation");
+        }
+        return 0;
+    }
+    if (strcmp(key, "type") == 0 || strcmp(key, "selfTyping") == 0) {
+        r->selfTyping = (enum GameEngineType)luaL_checkinteger(L, 3);
+        return 0;
+    }
+
+    return luaL_error(L, "unknown or read-only Relation field '%s'", key);
+}
+
+static int l_relation_gc(lua_State* L) {
+    LuaRelation* lr = (LuaRelation*)luaL_checkudata(L, 1, MT_RELATION);
+    if (lr->owned && lr->ptr) {
+        killChildren(lr->ptr);
+        free(lr->ptr->uuid);
+        free(lr->ptr);
+        lr->ptr = NULL;
+    }
+    return 0;
+}
+
+
+
+
+
 void registerLuaTypes(lua_State* L) {
     // Vector metatable
     luaL_newmetatable(L, MT_VECTOR);
@@ -1181,4 +1329,19 @@ void registerLuaTypes(lua_State* L) {
     lua_pushcfunction(L, l_uimanager_move);             lua_setfield(L, -2, "move");
     lua_pushcfunction(L, l_uimanager_remove);           lua_setfield(L, -2, "remove");
     lua_pop(L, 1);
+    lua_pushcfunction(L, l_create_relation);
+    lua_setglobal(L, "Relation");
+
+    luaL_newmetatable(L, MT_RELATION);
+    lua_pushcfunction(L, l_relation_index);        lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_relation_newindex);     lua_setfield(L, -2, "__newindex");
+    lua_pushcfunction(L, l_relation_gc);           lua_setfield(L, -2, "__gc");
+    lua_pushcfunction(L, l_relation_add_child);    lua_setfield(L, -2, "addChild");
+    lua_pushcfunction(L, l_relation_remove_child); lua_setfield(L, -2, "removeChild");
+    lua_pushcfunction(L, l_relation_set_parent);   lua_setfield(L, -2, "setParent");
+    lua_pushcfunction(L, l_relation_detach);       lua_setfield(L, -2, "detach");
+    lua_pushcfunction(L, l_relation_get_child);    lua_setfield(L, -2, "getChild");
+    lua_pushcfunction(L, l_relation_get_children); lua_setfield(L, -2, "getChildren");
+    lua_pop(L, 1);
+
 }

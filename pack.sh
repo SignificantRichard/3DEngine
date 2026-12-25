@@ -18,7 +18,10 @@ fi
 
 # copy bin
 if [[ $# -gt 0 && $1 == "-w" ]]; then
-    cp ./build-win64/Engine.exe ./project_build/Engine.exe
+    cp ./build-win64/Engine.exe ./project_build/
+    cp ./build-win64/SDL3_ttf.dll ./project_build/
+    cp ./build-win64/SDL3.dll ./project_build/
+    cp libEngine.dll.a ./project_build/
 else
     cp ./build/Engine ./project_build/Engine
 fi
@@ -89,5 +92,7 @@ fi
 
 # add desktop entry templates and installers
 ./help/createdesktop_lin.sh > ./project_build/desktop_linux.desktop
+cat ./project_name.txt > ./project_build/display_name
+cp ./help/lin_installer.sh ./project_build/
 
 echo "Done!"
