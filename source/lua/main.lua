@@ -4,23 +4,56 @@ require("./source/lua/json")
 
 GameSettings = ReadJSON("./source/proj_settings/settings.json")
 
-local coyoteTimer = 0
-local coyoteTimerLimit = GameSettings["game"]["enviroment"]["char"]["coyote"] * 16 --frames * ms
+local CoyoteTimer = 0
+local CoyoteTimerLimit = GameSettings.game.enviroment.char.coyote * 16 --frames * ms
 
-local runSpeed = GameSettings["game"]["enviroment"]["char"]["run"]
-local walkSpeed = GameSettings["game"]["enviroment"]["char"]["walk"]
-local jumpPower = GameSettings["game"]["enviroment"]["char"]["jump"]
+local RunSpeed = GameSettings.game.enviroment.char.run
+local WalkSpeed = GameSettings.game.enviroment.char.walk
+local JumpPower = GameSettings.game.enviroment.char.jump
+local TerminalVelocity = GameSettings.game.enviroment.phys.terminal
+local Gravity = GameSettings.game.enviroment.phys.gravity
 
 function OnCreate()
     LoadLevel("./source/res/level/level1.lvl", assetManager)
 end
 
+function CalcGravity(dt)
+
+    local origin = world.character.position
+    local ray = Raycast(origin, Vector(0, world.character.velocity.y - world.character.hipHeight, 0), world)
+
+    if not world.character.touchingGround or world.character.velocity.y < 0 then
+        if world.character.velocity.y > -TerminalVelocity then
+            world.character.velocity.y = world.character.velocity.y - Gravity * dt
+            
+            if world.character.velocity.y < -TerminalVelocity then
+                world.character.velocity.y = -TerminalVelocity
+            end
+        end
+    end
+
+    local nextY = world.character.position.y + world.character.velocity.y * dt
+    local groundY = ray.position.y + world.character.hipHeight
+
+    if ray.hit and world.character.velocity.y <= 0 and nextY <= groundY and (groundY - nextY) <= (world.character.hipHeight + 0.5) then
+        world.character.position.y = groundY
+        world.character.velocity.y = 0
+        world.character.touchingGround = true
+    else
+        world.character.position.y = nextY
+        world.character.touchingGround = false
+    end
+end
+
 function Preframe(dt)
     if world.character.touchingGround then
-        coyoteTimer = 0
+        CoyoteTimer = 0
     else
-        coyoteTimer = coyoteTimer + dt
+        CoyoteTimer = CoyoteTimer + dt
     end
+
+    -- gravity
+    CalcGravity(dt)
 end
 
 function OnFrame(dt)
@@ -53,15 +86,15 @@ function OnInput(inputTable, dt, mouseDelta, controllerButtons, leftTrigger, rig
         world.character.movementDirection.x = 1
     end
 
-    if IsKeyHeld(Keycode.KEYCODE_SPACE, inputTable) and coyoteTimer < coyoteTimerLimit then
-        world.character.velocity.y = jumpPower
-        coyoteTimer = coyoteTimerLimit
+    if IsKeyHeld(Keycode.KEYCODE_SPACE, inputTable) and CoyoteTimer < CoyoteTimerLimit then
+        world.character.velocity.y = JumpPower
+        CoyoteTimer = CoyoteTimerLimit
     end
 
     if IsKeyHeld(Keycode.KEYCODE_LSHIFT, inputTable) and (world.character.touchingGround or world.character.speed == 3) then
-        world.character.speed = runSpeed
+        world.character.speed = RunSpeed
     else
-        world.character.speed = walkSpeed
+        world.character.speed = WalkSpeed
     end
 
     if IsKeyHeld(Keycode.KEYCODE_LCTRL, inputTable) then

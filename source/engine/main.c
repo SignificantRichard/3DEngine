@@ -325,37 +325,12 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
                     break;
             }
         }
-
-        preframe(L, world, deltaTimeMs);
-
+        
+        
         float frameDt = (float)(deltaTimeMs * 0.001);
         if (frameDt > 0.05f) frameDt = 0.05f; // clamp spike on frame stalls
-
-        {
-            Vector origin = createVector(player.position.x, player.position.y + 1.0f, player.position.z);
-            RaycastResult ray = raycast(origin, createVector(0.0f, player.velocity.y * frameDt - 20.0f, 0.0f), world);
-
-            if (!player.touchingGround || player.velocity.y < 0.0f) {
-                if (player.velocity.y > -TERMINAL_VELOCITY) {
-                    player.velocity.y -= GRAVITY * frameDt;
-                    if (player.velocity.y < -TERMINAL_VELOCITY) {
-                        player.velocity.y = -TERMINAL_VELOCITY;
-                    }
-                }
-            }
-
-            float nextY = player.position.y + player.velocity.y * frameDt;
-            float groundY = ray.position.y + player.hipHeight;
-
-            if (ray.hit && player.velocity.y <= 0.0f && nextY <= groundY && (groundY - nextY) <= (player.hipHeight + 0.5f)) {
-                player.position.y = groundY;
-                player.velocity.y = 0.0f;
-                player.touchingGround = 1;
-            } else {
-                player.position.y = nextY;
-                player.touchingGround = 0;
-            }
-        }
+        
+        preframe(L, world, frameDt);
 
         { // movement direction
             pollInput(L, &player, deltaTimeMs, gamepad);

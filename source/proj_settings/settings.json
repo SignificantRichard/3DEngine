@@ -16,7 +16,8 @@
             },
             "phys": {
                 "enabled": true,
-                "gravity": 20
+                "gravity": 100,
+                "terminal": 400
             }
         }
     },
