@@ -5,13 +5,6 @@
 */
 
 #include "lua_bindings.h"
-#include "mesh.h"
-#include "ray.h"
-#include "asset_manager.h"
-#include "mesh_extended.h"
-#include <lauxlib.h>
-#include <lua.h>
-#include <string.h>
 
 LuaVector* pushLuaVector(lua_State* L, Vector v) {
     LuaVector* lv = (LuaVector*)lua_newuserdatauv(L, sizeof(LuaVector), 0);

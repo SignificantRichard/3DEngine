@@ -1,9 +1,3 @@
-#include <stdlib.h>
-#include <string.h>
-#include <stddef.h>
-#include "mesh.h"
-#include "world.h"
-#include "asset_manager.h"
 #include "mesh_extended.h"
 
 int loadAndAddModel(World* world, AssetManager* assetManager, char* filename) {

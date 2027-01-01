@@ -1,7 +1,3 @@
-#include <SDL3/SDL_gamepad.h>
-#include <stdint.h>
-#include <stdlib.h>
-#include <math.h>
 #include "controller.h"
 
 SDL_Gamepad* getGamepad() {

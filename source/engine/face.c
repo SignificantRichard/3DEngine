@@ -1,5 +1,3 @@
-#include <math.h>
-#include "vector.h"
 #include "face.h"
 
 Face createFace(Vector* a, Vector* b, Vector* c) {

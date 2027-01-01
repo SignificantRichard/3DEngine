@@ -1,10 +1,4 @@
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
-#include <math.h>
-#include <stddef.h>
 #include "render.h"
-#include "vector.h"
 
 #define NEAR_PLANE 0.1f
 #define FAR_PLANE  1000.0f

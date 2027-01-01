@@ -10,24 +10,25 @@ set(WIN_SDL3_TTF_URL "https://github.com/libsdl-org/SDL_ttf/releases/download/re
 set(WIN_LUA_URL "https://www.lua.org/ftp/lua-5.4.9.tar.gz" CACHE STRING "Lua source tarball for Windows MinGW cross-build")
 
 set(SOURCE_FILES
-    ./source/engine/controller.c
-    ./source/engine/asset_manager.c
-    ./source/engine/files.c
-    ./source/engine/image.c
-    ./source/engine/vector.c
-    ./source/engine/face.c
-    ./source/engine/mesh.c
-    ./source/engine/mesh_extended.c
-    ./source/engine/world.c
-    ./source/engine/ray.c
-    ./source/engine/instances.c
-    ./source/engine/render.c
-    ./source/engine/ui.c
-    ./source/engine/ui_render.c
-    ./source/engine/main.c
-    ./source/engine/entry.c
-    ./source/engine/lua_bindings.c
-    ./source/engine/physics.c
+./source/engine/asset_manager.c
+./source/engine/controller.c
+./source/engine/entry.c
+./source/engine/face.c
+./source/engine/files.c
+./source/engine/image.c
+./source/engine/instances.c
+./source/engine/lua_bindings.c
+./source/engine/main.c
+./source/engine/mesh.c
+./source/engine/mesh_extended.c
+./source/engine/physics.c
+./source/engine/ray.c
+./source/engine/render.c
+./source/engine/ui.c
+./source/engine/ui_render.c
+./source/engine/network.c
+./source/engine/vector.c
+./source/engine/world.c
 )
 
 add_executable(${PROJECT_NAME} ${SOURCE_FILES})

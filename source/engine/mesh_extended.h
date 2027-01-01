@@ -1,8 +1,11 @@
 #ifndef MESH_EXTENDED_H
 #define MESH_EXTENDED_H
 
-#include "world.h"
+#include <stdlib.h>
+#include <string.h>
+#include <stddef.h>
 #include "mesh.h"
+#include "world.h"
 #include "asset_manager.h"
 
 /**

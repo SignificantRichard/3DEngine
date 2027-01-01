@@ -6,6 +6,8 @@
 #include <sys/stat.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 typedef struct {
     uint8_t* content;

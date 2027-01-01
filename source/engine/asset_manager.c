@@ -5,15 +5,8 @@
  * @version 0.2
  * @date 2026-11-16
  */
-
-#include <stdlib.h>
-#include <stdio.h>
-#include <stdint.h>
-#include <string.h>
-#include <SDL3/SDL.h>
+ 
 #include "asset_manager.h"
-#include "image.h"
-#include "mesh.h"
 
 static SDL_GPUTexture* convertToGPUTexture(AssetManager* assetManager, Sprite* sprite) {
     if (!assetManager || !assetManager->device || !sprite || !sprite->data) {

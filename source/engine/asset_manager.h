@@ -1,6 +1,10 @@
 #ifndef ASSET_MANAGER_H
 #define ASSET_MANAGER_H
 
+#include <stdlib.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
 #include <SDL3/SDL.h>
 #include "image.h"
 #include "mesh.h"

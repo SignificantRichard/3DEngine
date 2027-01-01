@@ -3,8 +3,13 @@
 
 #include <stdbool.h>
 #include <SDL3/SDL.h>
-#include "render.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
 #include "ui.h"
+#include "render.h"
 
 typedef struct {
     float x;

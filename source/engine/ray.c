@@ -1,10 +1,4 @@
-#include <float.h>
-#include <math.h>
 #include "ray.h"
-#include "vector.h"
-#include "mesh.h"
-#include "world.h"
-#include "face.h"
 
 static Vector rotatePointXYZ(Vector v, Vector rot) {
     float cx = cosf(rot.x), sx = sinf(rot.x);

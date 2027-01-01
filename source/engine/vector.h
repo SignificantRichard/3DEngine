@@ -1,6 +1,9 @@
 #ifndef VECTOR_H
 #define VECTOR_H
 
+#include <math.h>
+#include <stdint.h>
+
 typedef struct {
     float x;
     float y;

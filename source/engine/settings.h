@@ -1,3 +1,5 @@
+// Shifting to JSON
+
 #ifndef SETTINGS_H
 #define SETTINGS_H
 

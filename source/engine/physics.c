@@ -1,13 +1,4 @@
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include "mesh.h"
-#include "vector.h"
-#include "world.h"
 #include "physics.h"
-#include "mesh_extended.h"
 
 #define CLASSIC_RESTITUTION 0.5f
 #define CLASSIC_DYNAMIC_FRICTION 0.35f

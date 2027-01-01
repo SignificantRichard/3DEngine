@@ -2,11 +2,17 @@
 #define RENDER_H
 
 #include <stdbool.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
 #include <SDL3/SDL.h>
 #include "instances.h"
 #include "mesh.h"
 #include "asset_manager.h"
 #include "world.h"
+#include <stddef.h>
+#include "vector.h"
 
 #define SHADOW_MAP_SIZE 2048
 

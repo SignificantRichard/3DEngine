@@ -1,5 +1,3 @@
-#include <math.h>
-#include <stdint.h>
 #include "vector.h"
 
 #define PI 3.14159265359

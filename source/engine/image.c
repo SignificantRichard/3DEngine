@@ -1,10 +1,4 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdint.h>
-#include <stdbool.h>
-#include <math.h>
 #include "image.h"
-#include "files.h"
 
 static inline int clamp(int val, int min, int max) {
     if (val < min) return min;

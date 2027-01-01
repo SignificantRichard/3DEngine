@@ -1,10 +1,4 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdint.h>
-#include <stddef.h>
-#include <string.h>
 #include "ui_render.h"
-#include "ui.h"
 
 static SDL_GPUShader* loadUiShader(SDL_GPUDevice* device, const char* path,
                                    SDL_GPUShaderStage stage,

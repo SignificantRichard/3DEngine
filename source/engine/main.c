@@ -6,15 +6,8 @@
  * @date 2026-11-26
  */
 
-#include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_mouse.h>
-#include <SDL3_ttf/SDL_ttf.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <math.h>
-#include <stdio.h>
-#include <float.h>
 #include "asset_manager.h"
 #include "mesh.h"
 #include "mesh_extended.h"
@@ -24,16 +17,13 @@
 #include "ray.h"
 #include "ui.h"
 #include "ui_render.h"
-// #include "sound.h"
+#include "network.h"
+#include "sound.h"
 #include "controller.h"
 #include "entry.h"
 #include "lua_bindings.h"
 #include "face.h"
 #include "physics.h"
-#include <lua.h>
-#include <lauxlib.h>
-#include <lualib.h>
-
 #include "settings.h"
 
 static bool tryMoveAxis(

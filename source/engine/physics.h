@@ -1,11 +1,15 @@
 #ifndef PHYSICS_H
 #define PHYSICS_H
 
+#include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include "mesh.h"
 #include "vector.h"
 #include "world.h"
+#include "mesh_extended.h"
 #include "asset_manager.h"
 
 #define CLASSIC_GRAVITY 20.81f

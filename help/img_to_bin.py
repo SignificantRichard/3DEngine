@@ -1,3 +1,5 @@
+#!/bin/python
+
 from math import floor
 import os
 from PIL import Image

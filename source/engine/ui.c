@@ -1,9 +1,3 @@
-#include <SDL3/SDL.h>
-#include <SDL3_ttf/SDL_ttf.h>
-#include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stdio.h>
 #include "ui.h"
 
 #define UI_SECTOR_SIZE 32u

@@ -1,14 +1,4 @@
-#include <stdlib.h>
-#include <stdio.h>
-#include <stdint.h>
-#include <stdbool.h>
 #include "world.h"
-#include "vector.h"
-#include "instances.h"
-
-#include <lua.h>
-#include <lauxlib.h>
-#include <lualib.h>
 
 static void syncMeshPointers(World* world) {
     for (uint32_t i = 0; i < world->pointerSize; i++) {

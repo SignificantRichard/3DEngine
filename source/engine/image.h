@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <math.h>
 #include "files.h"
 
 #define LIF_BASE_HEADER_LEN   14u

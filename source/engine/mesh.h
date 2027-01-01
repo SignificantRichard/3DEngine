@@ -1,10 +1,16 @@
 #ifndef MESH_H
 #define MESH_H
 
-#include <stdint.h>
 #include <SDL3/SDL.h>
-#include "vector.h"
+#include <stdlib.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+#include <math.h>
 #include "face.h"
+#include "vector.h"
+#include "files.h"
 
 #define FACE_INCREASE_BY_ON_FULL 1024
 #define VERTEX_INCREASE_BY_ON_FULL 3072

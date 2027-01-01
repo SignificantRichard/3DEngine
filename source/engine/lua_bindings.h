@@ -5,8 +5,6 @@
 #ifndef LUA_BINDINGS_H
 #define LUA_BINDINGS_H
 
-#include <lua.h>
-#include <lauxlib.h>
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
 #include "vector.h"
@@ -14,6 +12,12 @@
 #include "instances.h"
 #include "asset_manager.h"
 #include "ui.h"
+#include "mesh.h"
+#include "mesh_extended.h"
+#include "ray.h"
+#include <lauxlib.h>
+#include <lua.h>
+#include <string.h>
 
 #define MT_VECTOR       "Engine.Vector"
 #define MT_BODY         "Engine.Body"

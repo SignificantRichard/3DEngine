@@ -1,17 +1,5 @@
 // Function that calls lua
-
-#include <stdio.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <SDL3/SDL.h>
-#include "vector.h"
-#include "controller.h"
-#include "instances.h"
-#include "lua_bindings.h"
-
-#include <lua.h>
-#include <lauxlib.h>
-#include <lualib.h> 
+#include "entry.h"
 
 void onLoad(lua_State* L) {
     lua_getglobal(L, "OnCreate");
@@ -30,7 +18,7 @@ void onLoad(lua_State* L) {
     }
 }
 
-void preframe(lua_State* L, float delta) {
+void preframe(lua_State* L, World* world, float delta) {
     lua_getglobal(L, "Preframe");
 
     if (!lua_isfunction(L, -1)) {
@@ -49,7 +37,7 @@ void preframe(lua_State* L, float delta) {
     }
 }
 
-void onFrame(lua_State* L, float delta) {
+void onFrame(lua_State* L, World* world, float delta) {
     lua_getglobal(L, "OnFrame");
 
     if (!lua_isfunction(L, -1)) {

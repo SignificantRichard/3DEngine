@@ -1,10 +1,14 @@
 #ifndef INSTANCES_H
 #define INSTANCES_H
 
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <uuid/uuid.h>
+#include <stdint.h>
+#include <stdbool.h>
 #include "vector.h"
 #include "mesh.h"
-#include "stdint.h"
-#include "stdbool.h"
 
 typedef enum {
     WorldObj, // if self is world, no parent

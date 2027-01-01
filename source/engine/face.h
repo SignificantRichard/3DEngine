@@ -1,6 +1,7 @@
 #ifndef FACE_H
 #define FACE_H
 
+#include <math.h>
 #include <stdbool.h>
 #include "vector.h"
 

@@ -1,10 +1,3 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <sys/stat.h>
-#include <stdint.h>
-#include <string.h>
-#include <sys/types.h>
-#include <unistd.h>
 #include "files.h"
 
 BinaryFileContents readBinFromFile(const char* fileName) {

@@ -1,9 +1,3 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdint.h>
-#include <string.h>
-#include <math.h>
-#include <SDL3/SDL.h>
 #include "sound.h"
 
 #define M_PI 3.14159265358979323846

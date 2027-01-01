@@ -3,6 +3,8 @@
 
 #include <SDL3/SDL_gamepad.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <math.h>
 #include "vector.h"
 
 typedef struct {
