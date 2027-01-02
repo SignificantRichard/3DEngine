@@ -164,12 +164,18 @@ void removeMeshHandleFromWorld(World* world, MeshHandle handle) {
     removeMeshFromWorld(world, handle.slotIndex);
 }
 
+void destroyPhysicsObject(World* world, SDL_GPUDevice* device, PhysicsObject* object, bool destroyRenderModel);
+
 void destroyWorld(lua_State* L, SDL_GPUDevice* device, World* world) {
     if (!world) {
         return;
     }
     for (uint32_t i = 0; i < world->worldSize; i++) {
         destroyMesh(device, &world->meshes[i]);
+    }
+
+    for (uint32_t i = 0; i < world->physicsObjectCount; i++) {
+        destroyPhysicsObject(world, device, &world->physicsObjects[i], false);
     }
     
     free(world->physicsObjects);
@@ -194,4 +200,27 @@ void destroyWorld(lua_State* L, SDL_GPUDevice* device, World* world) {
         lua_pushnil(L);
         lua_setglobal(L, "world");
     }
+}
+
+int addPhysicsObjectToWorld(World* world, PhysicsObject* obj) {
+    if (!world || !obj) {
+        return -1;
+    }
+
+    uint32_t newCount = world->physicsObjectCount + 1;
+    PhysicsObject* temp = (PhysicsObject*)realloc(
+        world->physicsObjects,
+        sizeof(PhysicsObject) * newCount
+    );
+    if (!temp) {
+        printf("Bad realloc on physicsObjects\n");
+        return -1;
+    }
+
+    world->physicsObjects = temp;
+    world->physicsObjects[world->physicsObjectCount] = *obj;
+    world->physicsObjects[world->physicsObjectCount].type = Classic;
+    syncPhysicsMeshWithWorld(world, &world->physicsObjects[world->physicsObjectCount]);
+    world->physicsObjectCount = newCount;
+    return (int)(newCount - 1);
 }

@@ -5,8 +5,12 @@
 #include <string.h>
 #include <stddef.h>
 #include "mesh.h"
-#include "world.h"
 #include "asset_manager.h"
+#include "world_prim.h"
+
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
 
 /**
  * @brief Loads mesh and adds it to the world

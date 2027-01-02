@@ -1,5 +1,13 @@
 #include "mesh_extended.h"
 
+World createWorld(void);
+int addMeshToWorld(World* world, Mesh* mesh);
+MeshHandle addMeshHandleToWorld(World* world, Mesh* mesh);
+Mesh* getMeshFromWorld(World* world, MeshHandle handle);
+void removeMeshFromWorld(World* world, uint32_t index); // shouldn't use this
+void removeMeshHandleFromWorld(World* world, MeshHandle handle); // this calls ^
+void destroyWorld(lua_State* L, SDL_GPUDevice* device, World* world);
+
 int loadAndAddModel(World* world, SDL_GPUDevice* device, AssetManager* assetManager, char* filename) {
     Mesh mesh = loadMeshFast(device, filename, assetManager);
     return addMeshToWorld(world, &mesh);

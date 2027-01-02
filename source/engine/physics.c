@@ -6,6 +6,14 @@
 #define RESTING_MAX_TILT_RAD 1.35f
 #define MAX_COLLECTED_HITS 32
 
+World createWorld(void);
+int addMeshToWorld(World* world, Mesh* mesh);
+MeshHandle addMeshHandleToWorld(World* world, Mesh* mesh);
+Mesh* getMeshFromWorld(World* world, MeshHandle handle);
+void removeMeshFromWorld(World* world, uint32_t index); // shouldn't use this
+void removeMeshHandleFromWorld(World* world, MeshHandle handle); // this calls ^
+void destroyWorld(lua_State* L, SDL_GPUDevice* device, World* world);
+
 typedef struct {
     float s;
     float m00, m01, m02;
@@ -486,7 +494,7 @@ static Vector projectOutNormal(Vector delta, Vector n) {
     return delta;
 }
 
-static void syncPhysicsMeshWithWorld(World* world, PhysicsObject* obj) {
+void syncPhysicsMeshWithWorld(World* world, PhysicsObject* obj) {
     if (!world || !obj || !obj->hasMesh) {
         return;
     }
@@ -507,7 +515,7 @@ static void syncPhysicsMeshWithWorld(World* world, PhysicsObject* obj) {
     syncCollisionHullTransform(obj);
 }
 
-PhysicsObject createPhysicsObject(World* world, MeshHandle meshHandle, enum PhysicsType type, float mass) {
+PhysicsObject createPhysicsObject(World* world, SDL_GPUDevice* device, MeshHandle meshHandle, enum PhysicsType type, float mass) {
     PhysicsObject obj;
     obj.mesh = createMesh();
     obj.collisionMesh = createMesh();
@@ -525,39 +533,18 @@ PhysicsObject createPhysicsObject(World* world, MeshHandle meshHandle, enum Phys
 
     Mesh* worldMesh = getMeshFromWorld(world, meshHandle);
     if (worldMesh) {
+        destroyMesh(device, &obj.mesh);
         obj.mesh = *worldMesh;
         obj.hasMesh = true;
         obj.position = worldMesh->position;
         obj.rotation = worldMesh->rotation;
+        destroyMesh(device, &obj.collisionMesh);
         obj.collisionMesh = buildLocalBoundsHullMesh(worldMesh);
         obj.hasCollisionHull = (obj.collisionMesh.faceAmount > 0 && obj.collisionMesh.faces != NULL);
         syncCollisionHullTransform(&obj);
     }
 
     return obj;
-}
-
-int addPhysicsObjectToWorld(World* world, PhysicsObject* obj) {
-    if (!world || !obj) {
-        return -1;
-    }
-
-    uint32_t newCount = world->physicsObjectCount + 1;
-    PhysicsObject* temp = (PhysicsObject*)realloc(
-        world->physicsObjects,
-        sizeof(PhysicsObject) * newCount
-    );
-    if (!temp) {
-        printf("Bad realloc on physicsObjects\n");
-        return -1;
-    }
-
-    world->physicsObjects = temp;
-    world->physicsObjects[world->physicsObjectCount] = *obj;
-    world->physicsObjects[world->physicsObjectCount].type = Classic;
-    syncPhysicsMeshWithWorld(world, &world->physicsObjects[world->physicsObjectCount]);
-    world->physicsObjectCount = newCount;
-    return (int)(newCount - 1);
 }
 
 static Vector normalFromHitsOrFallback(
@@ -1309,7 +1296,7 @@ MeshHandle spawnPhysicsCube(World* world, SDL_GPUDevice* device, AssetManager* a
         cubeWorldMesh->collision = 1;
     }
 
-    PhysicsObject cubePhys = createPhysicsObject(world, cubeHandle, Classic, mass);
+    PhysicsObject cubePhys = createPhysicsObject(world, device, cubeHandle, Classic, mass);
     cubePhys.position = spawnPos;
     cubePhys.rotation = createVector(45.f, 0.f, 0.f);
     cubePhys.mass = 0.1f;

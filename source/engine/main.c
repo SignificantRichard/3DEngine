@@ -257,7 +257,7 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
     player.model = getMeshFromWorld(world, playerMeshHandle);
 
     PlayerPhysicsRig plrRig = {0};
-    plrRig.bodyPhys = createPhysicsObject(world, playerMeshHandle, Classic, 180.0f);
+    plrRig.bodyPhys = createPhysicsObject(world, gpuRenderer->device, playerMeshHandle, Classic, 180.0f);
     plrRig.bodyPhys.position = player.position;
     plrRig.bodyPhys.hasMesh = (player.model != NULL);
     if (player.model) {
@@ -436,7 +436,6 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
 
     destroyUiRenderer(uiRenderer, gpuRenderer);
     destroyFont(defaultFont);
-    destroyPhysicsObject(world, gpuRenderer->device, &plrRig.bodyPhys, true);
 }
 
 static const luaL_Reg engine_funcs[] = {
