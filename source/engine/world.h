@@ -43,8 +43,8 @@ World createWorld(void);
 int addMeshToWorld(World* world, Mesh* mesh);
 MeshHandle addMeshHandleToWorld(World* world, Mesh* mesh);
 Mesh* getMeshFromWorld(World* world, MeshHandle handle);
-void removeMeshFromWorld(World* world, uint32_t index);
-void removeMeshHandleFromWorld(World* world, MeshHandle handle);
-void destroyWorld(lua_State* L, World* world);
+void removeMeshFromWorld(World* world, uint32_t index); // shouldn't use this
+void removeMeshHandleFromWorld(World* world, MeshHandle handle); // this calls ^
+void destroyWorld(lua_State* L, SDL_GPUDevice* device, World* world);
 
 #endif

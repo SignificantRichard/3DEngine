@@ -6,6 +6,12 @@
 
 #include "lua_bindings.h"
 
+static SDL_GPUDevice* device = NULL;
+
+void luaRegesterGPU(SDL_GPUDevice* d) {
+    device = d;
+}
+
 LuaVector* pushLuaVector(lua_State* L, Vector v) {
     LuaVector* lv = (LuaVector*)lua_newuserdatauv(L, sizeof(LuaVector), 0);
     lv->value = v;
@@ -415,7 +421,7 @@ int l_load_mesh(lua_State* L) {
 
     AssetManager* am = checkLuaAssetManager(L, 2);
     lua_pop(L, 2);
-    loadAndAddModel(w, am, (char*)path);
+    loadAndAddModel(w, device, am, (char*)path);
     w->meshes[w->worldSize - 1].texture = "./source/res/images/default.lif";
 
     lua_pushinteger(L, w->worldSize);

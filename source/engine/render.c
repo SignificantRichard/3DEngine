@@ -431,6 +431,7 @@ bool initRenderer(
     SDL_ReleaseGPUShader(r->device, vertShader);
     SDL_ReleaseGPUShader(r->device, fragShader);
     SDL_ReleaseGPUShader(r->device, shadowVertShader);
+    SDL_ReleaseGPUShader(r->device, shadowFragShader);
 
     if (!r->pipeline || !r->shadowPipeline) {
         fprintf(stderr, "SDL_CreateGPUGraphicsPipeline failed: %s\n", SDL_GetError());

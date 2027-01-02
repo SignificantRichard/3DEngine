@@ -54,7 +54,7 @@ Mesh createMesh();
  * @param filename 
  * @return Mesh 
  */
-Mesh loadMeshFromBin(char* filename);
+Mesh loadMeshFromBin(SDL_GPUDevice* device, char* filename);
 /**
  * @brief Adds a face to the mesh
  * 
@@ -96,6 +96,6 @@ bool uploadMeshToGPU(Mesh* mesh, SDL_GPUDevice* device, SDL_GPUCopyPass* copyPas
  * 
  * @param mesh 
  */
-void destroyMesh(Mesh* mesh);
+void destroyMesh(SDL_GPUDevice* device, Mesh* mesh);
 
 #endif

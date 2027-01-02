@@ -1285,13 +1285,13 @@ void calculatePhysics(World* world, double dt) {
     }
 }
 
-MeshHandle spawnPhysicsCube(World* world, AssetManager* assetManager, Vector spawnPos, float mass) {
+MeshHandle spawnPhysicsCube(World* world, SDL_GPUDevice* device, AssetManager* assetManager, Vector spawnPos, float mass) {
     MeshHandle invalid = { UINT32_MAX, 0 };
     if (!world || !assetManager) {
         return invalid;
     }
 
-    int cubeMeshIdx = loadAndAddModel(world, assetManager, "./source/res/models/cube.mdl");
+    int cubeMeshIdx = loadAndAddModel(world, device, assetManager, "./source/res/models/cube.mdl");
     if (cubeMeshIdx < 0 || (uint32_t)cubeMeshIdx >= world->pointerSize) {
         return invalid;
     }
@@ -1318,4 +1318,12 @@ MeshHandle spawnPhysicsCube(World* world, AssetManager* assetManager, Vector spa
     }
 
     return cubeHandle;
+}
+
+void destroyPhysicsObject(World* world, SDL_GPUDevice* device, PhysicsObject* object, bool destroyRenderModel) {
+    destroyMesh(device, &object->collisionMesh);
+    if (destroyRenderModel) {
+        removeMeshHandleFromWorld(world, object->meshHandle);
+        destroyMesh(device, &object->mesh);
+    }
 }

@@ -2,7 +2,7 @@
 
 BinaryFileContents readBinFromFile(const char* fileName) {
     struct stat info;
-    BinaryFileContents binFileContent = { .content = NULL, .size = 0 };
+    BinaryFileContents binFileContent = {0};
     FILE* fptr = fopen(fileName, "rb");
     
     if (stat(fileName, &info) != 0) {
@@ -50,4 +50,53 @@ BinaryFileContents readBinFromFile(const char* fileName) {
 
     // Return the valid pointer to the copied integer data
     return binFileContent;
+}
+
+TextFileContents readTxtFromFile(const char* fileName) {
+    struct stat info;
+    TextFileContents txtFileContents = {0};
+    FILE* fptr = fopen(fileName, "r");
+
+    if (stat(fileName, &info) != 0) {
+        perror("Failed to read contents");
+        return txtFileContents;
+    }
+
+    if (fptr == NULL) {
+        perror("Failed to open file");
+        return txtFileContents;
+    }
+
+    if (info.st_size == 0) {
+        return txtFileContents; // nothing in there
+    }
+
+    // I swear if this SOMEHOW overflows
+    char* content = (info.st_size + 1 == 0) ? malloc(info.st_size) : malloc(info.st_size + 1);
+
+
+    if (content == NULL) {
+        perror("Failed to allocate memory");
+        fclose(fptr);
+        return txtFileContents;
+    }
+
+    char ch = '\1';
+    {
+        int i = 0;
+        while ((ch = fgetc(fptr)) != EOF && ch != '\0') {
+            content[i++] = ch;
+        }
+        txtFileContents.size = i;
+    }
+
+    txtFileContents.content = content; // should free later
+
+    fclose(fptr);
+
+    return txtFileContents;
+}
+
+inline void destroyTxtFileContents(TextFileContents cont) {
+    free(cont.content);
 }

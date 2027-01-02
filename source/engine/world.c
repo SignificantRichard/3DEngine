@@ -164,12 +164,12 @@ void removeMeshHandleFromWorld(World* world, MeshHandle handle) {
     removeMeshFromWorld(world, handle.slotIndex);
 }
 
-void destroyWorld(lua_State* L, World* world) {
+void destroyWorld(lua_State* L, SDL_GPUDevice* device, World* world) {
     if (!world) {
         return;
     }
     for (uint32_t i = 0; i < world->worldSize; i++) {
-        destroyMesh(&world->meshes[i]);
+        destroyMesh(device, &world->meshes[i]);
     }
     
     free(world->physicsObjects);

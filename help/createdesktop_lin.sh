@@ -10,5 +10,5 @@ OUT=./desktop_linux_template.desktop
 echo '[Desktop Entry]'
 echo 'Type=Application'
 echo 'Version=1.0'
-echo "Name=$(cat ./project_name.txt)"
-echo "Path=/games/$(cat ./project_name.txt)/Engine"
+echo "Name=$(cat ./source/proj_settings/project_name.txt)"
+echo "Path=/games/$(cat ./source/proj_settings/project_name.txt)/Engine"

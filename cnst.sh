@@ -3,6 +3,7 @@ set -euo pipefail
 
 WINDOWS_CROSS=0
 APPLE_CROSS=0
+LEAK_DETECTOR=0
 EXTRA_CMAKE_ARGS=()
 
 while [[ $# -gt 0 ]]; do
@@ -13,6 +14,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         -a|--apple)
             APPLE_CROSS=1
+            shift
+            ;;
+        -l|--leak-detector)
+            LEAK_DETECTOR=1
             shift
             ;;
         --)
@@ -36,6 +41,15 @@ if [[ "$WINDOWS_CROSS" -eq 1 ]]; then
 else
     BUILD_DIR="./build"
     CMAKE_ARGS=()
+fi
+
+if [[ "$LEAK_DETECTOR" -eq 1 ]]; then
+    if [[ "$WINDOWS_CROSS" -eq 1 ]]; then
+        echo "Warning: --leak-detector is not supported with --windows; skipping ENABLE_LEAK_DETECTOR." >&2
+    else
+        BUILD_DIR="${BUILD_DIR}-leak"
+        CMAKE_ARGS+=(-DENABLE_LEAK_DETECTOR=ON)
+    fi
 fi
 
 mkdir -p "$BUILD_DIR"

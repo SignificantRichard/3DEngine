@@ -55,7 +55,6 @@ PhysicsObject createPhysicsObject(World* world, MeshHandle meshHandle, enum Phys
 int addPhysicsObjectToWorld(World* world, PhysicsObject* obj);
 void calculatePhysics(World* world, double dt);
 void cleanupPhysicsScratch(void);
-
-MeshHandle spawnPhysicsCube(World* world, AssetManager* assetManager, Vector spawnPos, float mass);
-
+MeshHandle spawnPhysicsCube(World* world, SDL_GPUDevice* device, AssetManager* assetManager, Vector spawnPos, float mass);
+void destroyPhysicsObject(World* world, SDL_GPUDevice* device, PhysicsObject* object, bool destroyRenderModel);
 #endif

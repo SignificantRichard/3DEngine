@@ -248,3 +248,21 @@ void destroyAssetManager(AssetManager* assetManager) {
     assetManager->textures = NULL;
     assetManager->textureCount = 0;
 }
+
+void purgeAssetManagerMeshCache(AssetManager* assetManager) {
+    Mesh* tmp = realloc(assetManager->meshes, sizeof(Mesh));
+    
+    if (tmp == NULL) return; // should never fail
+    
+    assetManager->meshes = tmp;
+    assetManager->meshCount = 0;
+}
+
+void purgeAssetManagerImageCache(AssetManager* assetManager) {
+    ImageAsset* tmp = realloc(assetManager->textures, sizeof(ImageAsset));
+
+    if (tmp == NULL) return;
+
+    assetManager->textures = tmp;
+    assetManager->textureCount = 0;
+}

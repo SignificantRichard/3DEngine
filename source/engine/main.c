@@ -246,7 +246,7 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
         .touchingGround = 0
     };
 
-    int playerMeshIdx = loadAndAddModel(world, assetManager, "./source/res/models/capsole.mdl");
+    int playerMeshIdx = loadAndAddModel(world, gpuRenderer->device, assetManager, "./source/res/models/capsole.mdl");
     MeshHandle playerMeshHandle = { UINT32_MAX, 0 };
     if (playerMeshIdx >= 0 && (uint32_t)playerMeshIdx < world->pointerSize) {
         playerMeshHandle.slotIndex = (uint32_t)playerMeshIdx;
@@ -290,6 +290,10 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
 
     onLoad(L);
     uploadWorldMeshesToGPU(world, gpuRenderer->device);
+
+    // netcode
+    sock_t lanSocket = createSocket(NULL, 7777, LAN_HOST);
+    setNonblocking(lanSocket);
 
     while (running) {
         SDL_Event event;
@@ -407,6 +411,9 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
             SDL_SubmitGPUCommandBuffer(cmd);
         }
 
+        // network
+        lanHostPump(lanSocket);
+
         if (targetFrameSec > 0.0) {
             uint64_t beforeSleep = SDL_GetPerformanceCounter();
             double elapsedSec = (double)(beforeSleep - frameStart) / (double)freq;
@@ -429,6 +436,7 @@ void gameLoop(lua_State* L, World* world, AssetManager* assetManager, Renderer* 
 
     destroyUiRenderer(uiRenderer, gpuRenderer);
     destroyFont(defaultFont);
+    destroyPhysicsObject(world, gpuRenderer->device, &plrRig.bodyPhys, true);
 }
 
 static const luaL_Reg engine_funcs[] = {
@@ -508,10 +516,12 @@ int main(int argc, char* argv[]) {
 
     gameLoop(L, &world, &assetManager, &gpuRenderer, &uiRenderer);
 
+    destroyWorld(L, gpuRenderer.device, &world);
     releaseWorldGPUBuffers(&world, gpuRenderer.device);
-    destroyWorld(L, &world);
     destroyAssetManager(&assetManager);
     destroyRenderer(&gpuRenderer);
+    cleanupPhysicsScratch();
+    networkFullClean();
     SDL_DestroyWindow(window);
     TTF_Quit();
     SDL_Quit();

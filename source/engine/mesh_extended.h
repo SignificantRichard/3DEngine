@@ -16,7 +16,7 @@
  * @param filename 
  * @return int 
  */
-int loadAndAddModel(World* world, AssetManager* assetManager, char* filename);
+int loadAndAddModel(World* world, SDL_GPUDevice* device, AssetManager* assetManager, char* filename);
 
 /**
  * @brief Clones mesh, but with faces and vertexes shared with the original mesh. Be careful with use as destroying will free the original memory.
@@ -49,6 +49,6 @@ Mesh cloneMeshDeep(const Mesh* src);
  * @param assetManager 
  * @return Mesh 
  */
-Mesh loadMeshFast(char* fileName, AssetManager* assetManager);
+Mesh loadMeshFast(SDL_GPUDevice* device, char* fileName, AssetManager* assetManager);
 
 #endif

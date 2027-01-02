@@ -11,6 +11,7 @@
 /project_build
 /build-win64
 /build-asan
+/build-leak
 .cache
 
 !/source/res/images/default.lif

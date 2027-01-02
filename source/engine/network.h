@@ -1,5 +1,12 @@
+#ifndef NETWORK_H
+#define NETWORK_H
+
 #include <stdio.h>
 #include <string.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <time.h>
+#include "files.h"
 
 #ifdef _WIN32
     #define WIN32_LEAN_AND_MEAN
@@ -8,6 +15,9 @@
     typedef SOCKET sock_t;
     #define CLOSESOCK(s) closesocket(s)
 #else
+    #include <errno.h>
+    #include <fcntl.h>
+    #include <arpa/inet.h>
     #include <sys/types.h>
     #include <sys/socket.h>
     #include <netdb.h>
@@ -25,3 +35,8 @@ enum LAN_MODE {
 };
 
 sock_t createSocket(const char *ip, int port, enum LAN_MODE mode);
+void lanHostPump(sock_t listen_fd);
+int setNonblocking(sock_t fd);
+void networkFullClean();
+
+#endif

@@ -347,7 +347,7 @@ void addFaceToMesh(Mesh* m, Face* f) {
     m->normals[newFaceIdx] = computeFaceNormal(newFace);
 }
 
-Mesh loadMeshFromBin(char* filename) { // always loads mesh from the binary file
+Mesh loadMeshFromBin(SDL_GPUDevice* device, char* filename) { // always loads mesh from the binary file
     Mesh mesh = createMesh();
     
     mesh.kind = filename;
@@ -355,8 +355,8 @@ Mesh loadMeshFromBin(char* filename) { // always loads mesh from the binary file
     BinaryFileContents fileData = readBinFromFile(filename);
     if (fileData.content == NULL || fileData.size < 8) {
         fprintf(stderr, "Error: Failed to read or file too small: %s\n", filename);
-        destroyMesh(&mesh);
-        return loadMeshFromBin("./source/res/models/cube.mdl"); // fallback
+        destroyMesh(device, &mesh);
+        return loadMeshFromBin(device, "./source/res/models/cube.mdl"); // fallback
     }
 
     uint8_t* ptr = fileData.content;
@@ -454,13 +454,14 @@ Mesh loadMeshFromBin(char* filename) { // always loads mesh from the binary file
     return mesh;
 }
 
-void destroyMesh(Mesh* mesh) {
+void destroyMesh(SDL_GPUDevice* device, Mesh* mesh) {
     // WILL DESTROY ALL SHALLOW CLONED MESHES
     if (mesh->vectorAmount != -1) { // prevent double free
         free(mesh->vectors);
         free(mesh->faces);
         free(mesh->normals);
         free(mesh->gpuVertices);
+        SDL_ReleaseGPUBuffer(device, mesh->gpuVertexBuffer);
     } else {
         printf("Double free prevention activated, did you mean to do this?\n\tKIND: %s\n\tTEXTURE: %s\n", mesh->kind, mesh->texture);
     }

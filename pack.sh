@@ -55,6 +55,10 @@ if [[ ! -d ./project_build/source/res/level ]]; then
     mkdir -p project_build/source/res/level
 fi
 
+if [[ ! -d ./project_build/source/res/html ]]; then
+    mkdir -p project_build/source/res/html
+fi
+
 IN="./source/res/"
 OUT="./project_build/source/res/"
 
@@ -64,6 +68,7 @@ cp -r "$IN"images/* "$OUT"images/
 cp -r source/shaders/* "$OUT"raw_shaders/
 cp -r "$IN"sounds/* "$OUT"sounds/
 cp -r "$IN"level/* "$OUT"level/
+cp -r "$IN"html/* "$OUT"html/
 
 if [[ ! -d ./project_build/source/lua ]]; then
     mkdir -p project_build/source/lua
@@ -92,7 +97,7 @@ fi
 
 # add desktop entry templates and installers
 ./help/createdesktop_lin.sh > ./project_build/desktop_linux.desktop
-cat ./project_name.txt > ./project_build/display_name
+cat ./source/proj_settings/project_name.txt > ./project_build/display_name
 cp ./help/lin_installer.sh ./project_build/
 
 echo "Done!"

@@ -1,7 +1,7 @@
 #include "mesh_extended.h"
 
-int loadAndAddModel(World* world, AssetManager* assetManager, char* filename) {
-    Mesh mesh = loadMeshFast(filename, assetManager);
+int loadAndAddModel(World* world, SDL_GPUDevice* device, AssetManager* assetManager, char* filename) {
+    Mesh mesh = loadMeshFast(device, filename, assetManager);
     return addMeshToWorld(world, &mesh);
 }
 
@@ -93,15 +93,15 @@ int addClonedModelDeep(World* world, const Mesh* mesh) {
     return index;
 }
 
-Mesh newMeshProtocol(char* fileName) {
-    return loadMeshFromBin(fileName);
+Mesh newMeshProtocol(SDL_GPUDevice* device, char* fileName) {
+    return loadMeshFromBin(device, fileName);
 }
 
-Mesh loadMeshFast(char* fileName, AssetManager* assetManager) { // finds a mesh of the same type and clones it to save io time
+Mesh loadMeshFast(SDL_GPUDevice* device, char* fileName, AssetManager* assetManager) { // finds a mesh of the same type and clones it to save io time
     // check if its in the asset manager
     Mesh* meshRef = getCachedMeshRef(fileName, assetManager);
 
-    if (meshRef == NULL) return newMeshProtocol(fileName); // none found, use fallback
+    if (meshRef == NULL) return newMeshProtocol(device, fileName); // none found, use fallback
     
     Mesh mesh = cloneMeshDeep(meshRef);
 

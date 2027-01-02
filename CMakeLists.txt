@@ -3,6 +3,7 @@ project(Engine LANGUAGES C)
 
 option(WINDOWS_CROSS_COMPILE "Cross-compile from Linux for Windows (MinGW-w64)" OFF)
 option(WIN_FORCE_REDOWNLOAD "Re-download and re-extract Windows dependencies" OFF)
+option(ENABLE_LEAK_DETECTOR "Enable AddressSanitizer/LeakSanitizer for native builds" OFF)
 set(WINDOWS_DEPS_DIR "" CACHE PATH "Path to pre-extracted Windows SDL3/SDL3_ttf/Lua packages")
 
 set(WIN_SDL3_URL "https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-devel-3.4.22-mingw.tar.gz" CACHE STRING "Windows SDL3 MinGW archive URL")
@@ -32,6 +33,21 @@ set(SOURCE_FILES
 )
 
 add_executable(${PROJECT_NAME} ${SOURCE_FILES})
+
+if(ENABLE_LEAK_DETECTOR)
+    if(WINDOWS_CROSS_COMPILE OR WIN32)
+        message(WARNING "ENABLE_LEAK_DETECTOR is not supported for Windows/MinGW builds; skipping sanitizer flags.")
+    elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${PROJECT_NAME} PRIVATE
+            -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined
+        )
+        target_link_options(${PROJECT_NAME} PRIVATE
+            -fsanitize=address,undefined
+        )
+    else()
+        message(WARNING "ENABLE_LEAK_DETECTOR requires GCC or Clang.")
+    endif()
+endif()
 
 function(win_fetch_and_extract url stamp_file archive_path extract_dir label)
     set(expected_stamp "${url}\n")
@@ -243,6 +259,7 @@ static inline void uuid_unparse(const uuid_t uu, char *out) {
         SDL3_ttf
         ${LUA_LIBRARIES}
         rpcrt4
+        ws2_32
     )
 
     file(GLOB SDL3_DLLS "${SDL3_ROOT}/${WIN_ARCH_DIR}/bin/*.dll")
@@ -256,7 +273,7 @@ static inline void uuid_unparse(const uuid_t uu, char *out) {
                 $<TARGET_FILE_DIR:${PROJECT_NAME}>
         )
     endif()
-else() # Linux comp
+else() # Linux build
     find_package(SDL3 REQUIRED)
     find_package(SDL3_ttf REQUIRED)
     find_package(Lua REQUIRED)
@@ -267,15 +284,17 @@ else() # Linux comp
         message(FATAL_ERROR "libuuid not found (install util-linux / libuuid development headers)")
     endif()
 
-    target_include_directories(${PROJECT_NAME} PRIVATE "${UUID_INCLUDE_DIR}")
+    target_include_directories(${PROJECT_NAME} PRIVATE
+        "${UUID_INCLUDE_DIR}"
+        ${LUA_INCLUDE_DIR}
+    )
+
     target_link_libraries(${PROJECT_NAME} PRIVATE
         SDL3::SDL3
         SDL3_ttf::SDL3_ttf
         ${UUID_LIBRARY}
+        ${LUA_LIBRARIES}
     )
-
-    target_include_directories(${PROJECT_NAME} PRIVATE ${LUA_INCLUDE_DIR})
-    target_link_libraries(${PROJECT_NAME} PRIVATE ${LUA_LIBRARIES})
 
     if(UNIX)
         target_link_libraries(${PROJECT_NAME} PRIVATE m)

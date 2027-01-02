@@ -14,6 +14,13 @@ typedef struct {
     size_t size;
 } BinaryFileContents;
 
+typedef struct {
+    char* content;
+    size_t size;
+} TextFileContents;
+
 BinaryFileContents readBinFromFile(const char* fileName);
+TextFileContents readTxtFromFile(const char* fileName);
+void destroyTxtFileContents(TextFileContents cont);
 
 #endif
