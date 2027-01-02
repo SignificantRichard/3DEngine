@@ -5,6 +5,24 @@
 #define FOV_DEG    70.0f
 #define DEG2RAD    0.01745329251994329577f
 
+typedef struct {
+    int index;
+    float distSq;
+} AlphaDrawItem;
+
+static float meshAlpha(const Mesh* mesh) {
+    if (!mesh) return 1.0f;
+    return (mesh->alpha > 0.0f) ? mesh->alpha : 1.0f;
+}
+
+static int compareAlphaBackToFront(const void* a, const void* b) {
+    const AlphaDrawItem* da = (const AlphaDrawItem*)a;
+    const AlphaDrawItem* db = (const AlphaDrawItem*)b;
+    if (da->distSq < db->distSq) return 1;
+    if (da->distSq > db->distSq) return -1;
+    return 0;
+}
+
 void uploadWorldMeshesToGPU(World* world, SDL_GPUDevice* device) {
     if (!world || !device || world->worldSize <= 0) return;
 
@@ -190,7 +208,7 @@ static Mat4 buildLightViewProj(Vector focusPos, Vector lightDir) {
     const float orthoSize = 120.0f;
     const float eyeDist   = 160.0f;
     const float nearZ     = 1.0f;
-    const float farZ      = 400.0f; 
+    const float farZ      = 400.0f;
 
     Vector eye = createVector(
         focusPos.x + dir.x * eyeDist,
@@ -284,7 +302,6 @@ bool initRenderer(
     const char* fragSpvPath,
     const char* shadowVertSpvPath,
     const char* shadowFragSpvPath
-
 ) {
     if (!r || !window) return false;
     memset(r, 0, sizeof(*r));
@@ -355,7 +372,7 @@ bool initRenderer(
     SDL_GPUShader* vertShader = loadSpirvShader(r->device, vertSpvPath, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0);
     SDL_GPUShader* fragShader = loadSpirvShader(r->device, fragSpvPath, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 2);
     SDL_GPUShader* shadowVertShader = loadSpirvShader(r->device, shadowVertSpvPath, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0);
-    SDL_GPUShader* shadowFragShader = loadSpirvShader(r->device, "./source/res/shaders/shadow.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
+    SDL_GPUShader* shadowFragShader = loadSpirvShader(r->device, shadowFragSpvPath, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
     if (!vertShader || !fragShader || !shadowVertShader || !shadowFragShader) {
         if (vertShader) SDL_ReleaseGPUShader(r->device, vertShader);
         if (fragShader) SDL_ReleaseGPUShader(r->device, fragShader);
@@ -407,7 +424,6 @@ bool initRenderer(
         .offset = offsetof(GpuVertex, pos)
     };
 
-
     SDL_GPUGraphicsPipelineCreateInfo shadowPipeInfo = {0};
     shadowPipeInfo.vertex_shader = shadowVertShader;
     shadowPipeInfo.fragment_shader = shadowFragShader;
@@ -428,12 +444,28 @@ bool initRenderer(
 
     r->shadowPipeline = SDL_CreateGPUGraphicsPipeline(r->device, &shadowPipeInfo);
 
+    SDL_GPUColorTargetDescription alphaColorDesc = colorDesc;
+    alphaColorDesc.blend_state.enable_blend = true;
+    alphaColorDesc.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+    alphaColorDesc.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    alphaColorDesc.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+    alphaColorDesc.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    alphaColorDesc.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    alphaColorDesc.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+
+    SDL_GPUGraphicsPipelineCreateInfo alphaPipeInfo = pipeInfo;
+    alphaPipeInfo.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    alphaPipeInfo.depth_stencil_state.enable_depth_write = false;
+    alphaPipeInfo.target_info.color_target_descriptions = &alphaColorDesc;
+
+    r->alphaPipeline = SDL_CreateGPUGraphicsPipeline(r->device, &alphaPipeInfo);
+
     SDL_ReleaseGPUShader(r->device, vertShader);
     SDL_ReleaseGPUShader(r->device, fragShader);
     SDL_ReleaseGPUShader(r->device, shadowVertShader);
     SDL_ReleaseGPUShader(r->device, shadowFragShader);
 
-    if (!r->pipeline || !r->shadowPipeline) {
+    if (!r->pipeline || !r->shadowPipeline || !r->alphaPipeline) {
         fprintf(stderr, "SDL_CreateGPUGraphicsPipeline failed: %s\n", SDL_GetError());
         destroyRenderer(r);
         return false;
@@ -442,9 +474,9 @@ bool initRenderer(
     return true;
 }
 
-void renderMesh(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
-                const Mesh* mesh, const Mat4* viewProj, const Mat4* lightViewProj,
-                AssetManager* assetManager, World* world) {
+static void renderMeshWithAlpha(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
+                                const Mesh* mesh, const Mat4* viewProj, const Mat4* lightViewProj,
+                                AssetManager* assetManager, World* world, float alpha) {
     if (!r || !cmd || !pass || !mesh || !viewProj || !lightViewProj || !assetManager) return;
     if (!mesh->gpuVertexBuffer || mesh->gpuVertexCount <= 0) return;
 
@@ -465,7 +497,8 @@ void renderMesh(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
     FragmentUniforms fUniforms = {
         .lightDir = { world->sunDirection.x, world->sunDirection.y, world->sunDirection.z },
         .ambient = 0.2f,
-        ._pad = { 0.0f, 0.0f }
+        .alpha = alpha,
+        ._pad = { 0.0f, 0.0f, 0.0f }
     };
     SDL_PushGPUFragmentUniformData(cmd, 0, &fUniforms, sizeof(fUniforms));
 
@@ -484,6 +517,13 @@ void renderMesh(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
     SDL_DrawGPUPrimitives(pass, (Uint32)mesh->gpuVertexCount, 1, 0, 0);
 }
 
+void renderMesh(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
+                const Mesh* mesh, const Mat4* viewProj, const Mat4* lightViewProj,
+                AssetManager* assetManager, World* world) {
+    renderMeshWithAlpha(r, cmd, pass, mesh, viewProj, lightViewProj,
+                        assetManager, world, meshAlpha(mesh));
+}
+
 void renderWorld(Renderer* r, World* world, Camera camera, AssetManager* assetManager) {
     SDL_GPUCommandBuffer* cmd = NULL;
     if (beginWorldRender(r, world, camera, assetManager, &cmd, NULL, NULL, NULL) && cmd) {
@@ -496,6 +536,7 @@ void destroyRenderer(Renderer* r) {
 
     if (r->device) {
         SDL_WaitForGPUIdle(r->device);
+        if (r->alphaPipeline) SDL_ReleaseGPUGraphicsPipeline(r->device, r->alphaPipeline);
         if (r->shadowPipeline) SDL_ReleaseGPUGraphicsPipeline(r->device, r->shadowPipeline);
         if (r->pipeline) SDL_ReleaseGPUGraphicsPipeline(r->device, r->pipeline);
         if (r->shadowMap) SDL_ReleaseGPUTexture(r->device, r->shadowMap);
@@ -517,7 +558,7 @@ bool beginWorldRender(Renderer* r, World* world, Camera camera, AssetManager* as
     if (outW) *outW = 0;
     if (outH) *outH = 0;
 
-    if (!r || !r->device || !r->pipeline || !r->shadowPipeline || !world || !assetManager) return false;
+    if (!r || !r->device || !r->pipeline || !r->alphaPipeline || !r->shadowPipeline || !world || !assetManager) return false;
 
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(r->device);
     if (!cmd) {
@@ -546,6 +587,7 @@ bool beginWorldRender(Renderer* r, World* world, Camera camera, AssetManager* as
     Vector lightDir = world->sunDirection;
     Mat4 lightViewProj = buildLightViewProj(camera.position, lightDir);
 
+    // --- Pass 0: Shadow Map (opaque meshes only) ---
     SDL_GPUDepthStencilTargetInfo shadowDepthTarget = {0};
     shadowDepthTarget.texture = r->shadowMap;
     shadowDepthTarget.load_op = SDL_GPU_LOADOP_CLEAR;
@@ -563,6 +605,7 @@ bool beginWorldRender(Renderer* r, World* world, Camera camera, AssetManager* as
     for (int i = 0; i < world->worldSize; i++) {
         const Mesh* mesh = &world->meshes[i];
         if (!mesh->gpuVertexBuffer || mesh->gpuVertexCount <= 0) continue;
+        if (meshAlpha(mesh) < 0.999f) continue;
 
         Mat4 model = buildModelMatrix(mesh);
         ShadowUniforms sUniforms = { .lightMvp = mat4Multiply(lightViewProj, model) };
@@ -574,37 +617,95 @@ bool beginWorldRender(Renderer* r, World* world, Camera camera, AssetManager* as
     }
     SDL_EndGPURenderPass(shadowPass);
 
-    SDL_GPUColorTargetInfo colorTarget = {0};
-    colorTarget.texture = swapchainTex;
-    colorTarget.load_op = SDL_GPU_LOADOP_CLEAR;
-    colorTarget.store_op = SDL_GPU_STOREOP_STORE;
-    colorTarget.clear_color = (SDL_FColor){ 0.08f, 0.09f, 0.12f, 1.0f };
-
-    SDL_GPUDepthStencilTargetInfo depthTarget = {0};
-    depthTarget.texture = r->depthTexture;
-    depthTarget.load_op = SDL_GPU_LOADOP_CLEAR;
-    depthTarget.store_op = SDL_GPU_STOREOP_DONT_CARE;
-    depthTarget.clear_depth = 1.0f;
-
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &colorTarget, 1, &depthTarget);
-    if (!pass) {
-        fprintf(stderr, "SDL_BeginGPURenderPass failed: %s\n", SDL_GetError());
-        SDL_CancelGPUCommandBuffer(cmd);
-        return false;
-    }
-
-    SDL_BindGPUGraphicsPipeline(pass, r->pipeline);
-
     float aspect = (float)w / (float)h;
     Mat4 view = buildViewMatrix(camera);
     Mat4 proj = buildPerspectiveMatrix(FOV_DEG, aspect, NEAR_PLANE, FAR_PLANE);
     Mat4 viewProj = mat4Multiply(proj, view);
 
-    for (int i = 0; i < world->worldSize; i++) {
-        renderMesh(r, cmd, pass, &world->meshes[i], &viewProj, &lightViewProj, assetManager, world);
+    // Collect and back-to-front sort translucent meshes
+    AlphaDrawItem* alphaItems = NULL;
+    int alphaCount = 0;
+    if (world->worldSize > 0) {
+        alphaItems = (AlphaDrawItem*)malloc((size_t)world->worldSize * sizeof(AlphaDrawItem));
+        if (alphaItems) {
+            for (int i = 0; i < world->worldSize; i++) {
+                const Mesh* m = &world->meshes[i];
+                float a = meshAlpha(m);
+                if (a < 0.999f) {
+                    float dx = m->position.x - camera.position.x;
+                    float dy = m->position.y - camera.position.y;
+                    float dz = m->position.z - camera.position.z;
+                    alphaItems[alphaCount].index = i;
+                    alphaItems[alphaCount].distSq = dx * dx + dy * dy + dz * dz;
+                    alphaCount++;
+                }
+            }
+            if (alphaCount > 1) {
+                qsort(alphaItems, (size_t)alphaCount, sizeof(AlphaDrawItem), compareAlphaBackToFront);
+            }
+        }
     }
 
-    SDL_EndGPURenderPass(pass);
+    // --- Pass 1: Opaque ---
+    SDL_GPUColorTargetInfo opaqueColorTarget = {0};
+    opaqueColorTarget.texture = swapchainTex;
+    opaqueColorTarget.load_op = SDL_GPU_LOADOP_CLEAR;
+    opaqueColorTarget.store_op = SDL_GPU_STOREOP_STORE;
+    opaqueColorTarget.clear_color = (SDL_FColor){ 0.08f, 0.09f, 0.12f, 1.0f };
+
+    SDL_GPUDepthStencilTargetInfo opaqueDepthTarget = {0};
+    opaqueDepthTarget.texture = r->depthTexture;
+    opaqueDepthTarget.load_op = SDL_GPU_LOADOP_CLEAR;
+    opaqueDepthTarget.store_op = SDL_GPU_STOREOP_STORE;
+    opaqueDepthTarget.clear_depth = 1.0f;
+
+    SDL_GPURenderPass* opaquePass = SDL_BeginGPURenderPass(cmd, &opaqueColorTarget, 1, &opaqueDepthTarget);
+    if (!opaquePass) {
+        fprintf(stderr, "SDL_BeginGPURenderPass failed: %s\n", SDL_GetError());
+        free(alphaItems);
+        SDL_CancelGPUCommandBuffer(cmd);
+        return false;
+    }
+
+    SDL_BindGPUGraphicsPipeline(opaquePass, r->pipeline);
+    for (int i = 0; i < world->worldSize; i++) {
+        const Mesh* m = &world->meshes[i];
+        float a = meshAlpha(m);
+        if (a < 0.999f) continue;
+        renderMeshWithAlpha(r, cmd, opaquePass, m, &viewProj, &lightViewProj, assetManager, world, 1.0f);
+    }
+    SDL_EndGPURenderPass(opaquePass);
+
+    // --- Pass 2: Translucent (back-to-front) ---
+    if (alphaCount > 0 && alphaItems) {
+        SDL_GPUColorTargetInfo alphaColorTarget = {0};
+        alphaColorTarget.texture = swapchainTex;
+        alphaColorTarget.load_op = SDL_GPU_LOADOP_LOAD;
+        alphaColorTarget.store_op = SDL_GPU_STOREOP_STORE;
+
+        SDL_GPUDepthStencilTargetInfo alphaDepthTarget = {0};
+        alphaDepthTarget.texture = r->depthTexture;
+        alphaDepthTarget.load_op = SDL_GPU_LOADOP_LOAD;
+        alphaDepthTarget.store_op = SDL_GPU_STOREOP_DONT_CARE;
+
+        SDL_GPURenderPass* alphaPass = SDL_BeginGPURenderPass(cmd, &alphaColorTarget, 1, &alphaDepthTarget);
+        if (!alphaPass) {
+            fprintf(stderr, "Alpha SDL_BeginGPURenderPass failed: %s\n", SDL_GetError());
+            free(alphaItems);
+            SDL_CancelGPUCommandBuffer(cmd);
+            return false;
+        }
+
+        SDL_BindGPUGraphicsPipeline(alphaPass, r->alphaPipeline);
+        for (int i = 0; i < alphaCount; i++) {
+            const Mesh* m = &world->meshes[alphaItems[i].index];
+            renderMeshWithAlpha(r, cmd, alphaPass, m, &viewProj, &lightViewProj,
+                                assetManager, world, meshAlpha(m));
+        }
+        SDL_EndGPURenderPass(alphaPass);
+    }
+
+    free(alphaItems);
 
     if (outCmd) *outCmd = cmd;
     if (outSwapchain) *outSwapchain = swapchainTex;

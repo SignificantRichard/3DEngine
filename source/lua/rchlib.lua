@@ -170,6 +170,18 @@ local function applyObjectMutations(meshIndex, mutations)
             world:rescaleMesh(meshIndex, numSize)
         end
     end
+
+    if mutations.alpha ~= nil then
+        local rawAlpha = type(mutations.alpha) == "table" and mutations.alpha[1] or mutations.alpha
+        local alpha = tonumber(rawAlpha)
+        print("raw file alpha:", type(rawAlpha), tostring(rawAlpha))
+        print(string.format("mesh=%s raw=%s (%s) alpha=%s",
+            tostring(meshIndex), tostring(rawAlpha), type(mutations.alpha), tostring(alpha)))
+        if alpha and type(world.setMeshAlpha) == "function" then
+            world:setMeshAlpha(meshIndex, alpha)
+        end
+    end
+
 end
 
 function LoadLevel(fileName, assetManager)
@@ -191,6 +203,7 @@ function LoadLevel(fileName, assetManager)
         if line == nil then
             break
         end
+        line = line:gsub("\r$", "")
 
         if line == "comment" then
             commentMode = 1
@@ -216,24 +229,19 @@ function LoadLevel(fileName, assetManager)
                         print("action: ", line)
                     end
 
-                    local obj = Split(line, ".")
+                    local objName, mutatorKey, rawValue = line:match("^([^%.]+)%.([^=]+)=(.+)$")
+                    if objName and mutatorKey and rawValue and objects[objName] then
+                        rawValue = rawValue:gsub("\r$", "")
+                        local by = Split(rawValue, ",")
 
-                    if obj ~= nil and obj[2] ~= nil then
-                        local mutator = Split(obj[2], "=")
-                        local objName = obj[1]
-                        if mutator ~= nil and mutator[2] ~= nil and objects[objName] then
-                            local mutatorKey = mutator[1]
-                            local rawValue = mutator[2]
-                            local by = Split(rawValue, ",")
-
-                            if verbose then
-                                print("object: ", objName)
-                                print("mutator: ", mutatorKey)
-                                print("by: ", by)
-                            end
-
-                            objects[objName].mutations[mutatorKey] = by
+                        if verbose then
+                            print("\naction: ", line)
+                            print("object: ", objName)
+                            print("mutator: ", mutatorKey)
+                            print("by: ", by)
                         end
+
+                        objects[objName].mutations[mutatorKey] = by
                     end
                 end
             end

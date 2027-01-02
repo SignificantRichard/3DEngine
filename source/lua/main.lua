@@ -5,7 +5,7 @@ require("./source/lua/json")
 GameSettings = ReadJSON("./source/proj_settings/settings.json")
 
 local CoyoteTimer = 0
-local CoyoteTimerLimit = GameSettings.game.enviroment.char.coyote * 16 --frames * ms
+local CoyoteTimerLimit = GameSettings.game.enviroment.char.coyote
 
 local RunSpeed = GameSettings.game.enviroment.char.run
 local WalkSpeed = GameSettings.game.enviroment.char.walk
@@ -25,7 +25,7 @@ function CalcGravity(dt)
     if not world.character.touchingGround or world.character.velocity.y < 0 then
         if world.character.velocity.y > -TerminalVelocity then
             world.character.velocity.y = world.character.velocity.y - Gravity * dt
-            
+
             if world.character.velocity.y < -TerminalVelocity then
                 world.character.velocity.y = -TerminalVelocity
             end

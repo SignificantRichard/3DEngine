@@ -10,6 +10,8 @@ layout(set = 2, binding = 1) uniform sampler2DShadow shadowTex;
 layout(set = 3, binding = 0) uniform FragmentUniforms {
     vec3 lightDir;
     float ambient;
+    float alpha;
+    float _pad[3];
 };
 
 layout(location = 0) out vec4 outColor;
@@ -43,5 +45,5 @@ void main() {
 
     vec4 texColor = texture(albedoTex, inUv);
     vec3 lighting = vec3(ambient) + diff * shadow;
-    outColor = vec4(texColor.rgb * lighting, texColor.a);
+    outColor = vec4(texColor.rgb * lighting, texColor.a * alpha);
 }

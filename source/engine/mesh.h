@@ -40,6 +40,7 @@ typedef struct {
     GpuVertex* gpuVertices;
     int gpuVertexCount;
     SDL_GPUBuffer* gpuVertexBuffer;
+    float alpha;
 } Mesh;
 
 /**

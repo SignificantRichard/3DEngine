@@ -238,6 +238,27 @@ static int l_world_get_mesh_pos(lua_State* L) {
     return 1;
 }
 
+static int l_world_get_mesh_alpha(lua_State* L) {
+    World* w = checkLuaWorld(L, 1);
+    int idx = (int)luaL_checkinteger(L, 2);
+    if (idx < 0 || idx >= w->worldSize) {
+        return luaL_error(L, "mesh index %d out of range (size %d)", idx, w->worldSize);
+    }
+    lua_pushnumber(L, (lua_Number)w->meshes[idx].alpha);
+    return 0;
+}
+
+static int l_world_set_mesh_alpha(lua_State* L) {
+    World* w = checkLuaWorld(L, 1);
+    int idx = (int)luaL_checkinteger(L, 2);
+    if (idx < 0 || idx >= w->worldSize) {
+        return luaL_error(L, "mesh index %d out of range (size %d)", idx, w->worldSize);
+    }
+    w->meshes[idx].alpha = (float)luaL_checknumber(L, 3);
+    printf("setting alpha %f\n", w->meshes[idx].alpha);
+    return 0;
+}
+
 static int l_world_set_mesh_rot(lua_State* L) {
     World* w = checkLuaWorld(L, 1);
     int idx = (int)luaL_checkinteger(L, 2);
@@ -256,7 +277,7 @@ static int l_world_get_mesh_rot(lua_State* L) {
         return luaL_error(L, "mesh index %d out of range (size %d)", idx, w->worldSize);
     }
     pushLuaVector(L, w->meshes[idx].rotation);
-    return 1;
+    return 0;
 }
 
 static int l_world_set_mesh_texture(lua_State* L) {
@@ -1271,6 +1292,8 @@ void registerLuaTypes(lua_State* L) {
     lua_pushcfunction(L, l_world_get_mesh_collision); lua_setfield(L, -2, "getMeshCollision");
     lua_pushcfunction(L, l_world_set_mesh_collision); lua_setfield(L, -2, "setMeshCollision");
     lua_pushcfunction(L, l_world_set_mesh_texture); lua_setfield(L, -2, "setMeshTexture");
+    lua_pushcfunction(L, l_world_set_mesh_alpha); lua_setfield(L, -2, "setMeshAlpha");
+    lua_pushcfunction(L, l_world_get_mesh_alpha); lua_setfield(L, -2, "getMeshAlpha");
     lua_pushcfunction(L, l_world_rescale_mesh); lua_setfield(L, -2, "rescaleMesh");
     lua_pop(L, 1);
 

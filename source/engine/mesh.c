@@ -138,6 +138,7 @@ Mesh createMesh() {
     m.scale = 1.0f;
     m.collision = 0;
     m.kind = "__NOKIND";
+    m.alpha = 1.0f;
     return m;
 }
 

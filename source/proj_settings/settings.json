@@ -12,7 +12,7 @@
                 "walk": 1,
                 "run": 3,
                 "jump": 30,
-                "coyote": 15
+                "coyote": 0.2
             },
             "phys": {
                 "enabled": true,

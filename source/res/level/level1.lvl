@@ -9,6 +9,7 @@ load cube=c2
 c2.pos=0,0,-30
 c2.collide=1
 c2.siz=10
+c2.alpha=0.5
 
 comment
 

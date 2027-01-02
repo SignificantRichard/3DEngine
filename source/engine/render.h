@@ -6,12 +6,12 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <stddef.h>
 #include <SDL3/SDL.h>
 #include "instances.h"
 #include "mesh.h"
 #include "asset_manager.h"
 #include "world.h"
-#include <stddef.h>
 #include "vector.h"
 
 #define SHADOW_MAP_SIZE 2048
@@ -23,7 +23,8 @@ typedef struct {
 typedef struct {
     float lightDir[3];
     float ambient;
-    float _pad[2]; // 16-byte / std140-friendly alignment
+    float alpha;
+    float _pad[3]; // 32-byte / std140-friendly alignment
 } FragmentUniforms;
 
 typedef struct {
@@ -41,6 +42,7 @@ typedef struct {
     SDL_Window* window;
     SDL_GPUGraphicsPipeline* pipeline;
     SDL_GPUGraphicsPipeline* shadowPipeline;
+    SDL_GPUGraphicsPipeline* alphaPipeline;
     SDL_GPUTexture* depthTexture;
     SDL_GPUTexture* shadowMap;
     SDL_GPUTextureFormat depthFormat;
